@@ -33,7 +33,7 @@ function Logo() {
 function Stats({ t }) {
   const items = [['Total', t.total, 'text-rose-950'], ['Pagado', t.paid, 'text-green-600'], ['Pendiente', t.pending, 'text-amber-600']]
   return (
-    <div className="grid grid-cols-3 gap-2 text-center">
+    <div className="grid grid-cols-3 gap-2 text-center bg-white p-6 border-l-2 border-rose-800/70">
       {items.map(([l, v, c]) => (
         <div key={l} className="rounded-xl bg-pink-50 p-2">
           <p className="text-xs text-rose-800/70">{l}</p>
