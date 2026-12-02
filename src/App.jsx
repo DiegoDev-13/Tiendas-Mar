@@ -1,6 +1,6 @@
 import { useEffect, useState, useCallback } from 'react'
 import Swal from 'sweetalert2'
-import { FiTrash2, FiLogOut, FiPackage, FiUsers, FiCreditCard, FiPause, FiPlay, FiCheckCircle, FiChevronLeft, FiPlus, FiUserPlus, FiSave, FiMail, FiPhone, FiClock, FiSettings } from 'react-icons/fi'
+import { FiTrash2, FiLogOut, FiPackage, FiUsers, FiCreditCard, FiPause, FiPlay, FiCheckCircle, FiChevronLeft, FiPlus, FiUserPlus, FiSave, FiMail, FiPhone, FiClock, FiSettings, FiAward, FiCalendar, FiEdit2, FiShoppingBag } from 'react-icons/fi'
 import { supabase, tempClient } from './supabase'
 
 const PINK = '#db2777'
@@ -208,7 +208,7 @@ function Payments({ userId, admin }) {
           <h2 className="font-display text-lg font-bold">Registrar pago</h2>
           <select className="inp" value={f.order_id} onChange={(e) => setF({ ...f, order_id: e.target.value })} required>
             <option value="">Elige un pedido</option>
-            {mine.map((o) => <option key={o.id} value={o.id}>{o.name} · resta {money(o.price - o.deposit)}</option>)}
+            {mine.map((o) => <option key={o.id} value={o.id}>{o.name} · {o.size} · {o.color} · resta {money(o.price - o.deposit)}</option>)}
           </select>
           <input className="inp" type="number" step="0.01" min="0.01" max={sel ? Number(sel.price) - Number(sel.deposit) : undefined} placeholder={sel ? `Monto (máx. ${money(sel.price - sel.deposit)})` : 'Monto'} value={f.amount} onChange={(e) => setF({ ...f, amount: e.target.value })} required />
           <input className="inp" placeholder="Número de referencia" value={f.reference} onChange={(e) => setF({ ...f, reference: e.target.value })} required />
@@ -238,6 +238,148 @@ function Payments({ userId, admin }) {
   )
 }
 
+const hoy = () => new Date().toLocaleDateString('en-CA')
+const pickEvent = (evs) => evs.find((e) => e.start_date <= hoy() && hoy() <= e.end_date) || evs[0] || null
+const rango = (e) => `${fecha(e.start_date + 'T12:00')} – ${fecha(e.end_date + 'T12:00')}`
+
+function useEvents() {
+  const [events, setEvents] = useState([])
+  const load = useCallback(async () => {
+    const { data } = await supabase.from('events').select('*').order('start_date', { ascending: false })
+    setEvents(data || [])
+  }, [])
+  useEffect(() => { load() }, [load])
+  return [events, load]
+}
+
+function Dashboard({ orders }) {
+  const t = totals(orders)
+  const pct = t.total ? Math.round((t.paid / t.total) * 100) : 0
+  return (
+    <div className="space-y-3">
+      <div className="rounded-2xl bg-gradient-to-br from-pink-500 to-rose-600 p-5 text-white shadow-md">
+        <p className="flex items-center gap-2 text-sm font-semibold opacity-90"><FiShoppingBag />Pedidos de todas las vendedoras</p>
+        <p className="font-display text-5xl font-bold">{t.count}</p>
+        <p className="mt-1 text-sm opacity-90">Total vendido: <b className="text-lg">{money(t.total)}</b></p>
+      </div>
+      <div className="grid grid-cols-2 gap-3">
+        <div className="card border-green-100 bg-green-50">
+          <p className="flex items-center gap-1 text-sm font-semibold text-green-700"><FiCheckCircle />Pagado</p>
+          <p className="text-2xl font-bold text-green-700">{money(t.paid)}</p>
+        </div>
+        <div className="card border-amber-100 bg-amber-50">
+          <p className="flex items-center gap-1 text-sm font-semibold text-amber-700"><FiClock />Pendiente</p>
+          <p className="text-2xl font-bold text-amber-700">{money(t.pending)}</p>
+        </div>
+      </div>
+      <div className="card">
+        <div className="mb-2 flex justify-between text-sm font-semibold"><span>Cobrado</span><span className="text-pink-600">{pct}%</span></div>
+        <div className="h-3 overflow-hidden rounded-full bg-pink-100"><div className="h-full rounded-full bg-pink-500" style={{ width: pct + '%' }} /></div>
+      </div>
+    </div>
+  )
+}
+
+function Ranking({ ev, myId }) {
+  const [rows, setRows] = useState(null)
+  useEffect(() => {
+    setRows(null)
+    supabase.rpc('ranking', { d1: ev?.start_date || null, d2: ev?.end_date || null }).then(({ data }) => setRows(data || []))
+  }, [ev?.id])
+  const colors = ['bg-yellow-400 text-yellow-900', 'bg-slate-300 text-slate-800', 'bg-orange-300 text-orange-900']
+  return (
+    <div className="card space-y-2">
+      <h2 className="flex items-center gap-2 font-display text-lg font-bold"><FiAward className="text-pink-600" />Top 10 · {ev ? ev.title : 'Ventas generales'}</h2>
+      {rows === null && <p className="text-sm text-rose-800/60">Cargando…</p>}
+      {rows?.length === 0 && <p className="text-sm text-rose-800/60">Sin vendedoras todavía.</p>}
+      {rows?.map((r, i) => (
+        <div key={r.employee_id} className={`flex items-center gap-3 rounded-xl p-2 ${i === 0 && r.total > 0 ? 'bg-pink-50 ring-1 ring-pink-300' : ''}`}>
+          <span className={`flex h-8 w-8 items-center justify-center rounded-full text-sm font-bold ${colors[i] || 'bg-pink-100 text-pink-700'}`}>{i + 1}</span>
+          <div className="flex-1">
+            <p className="font-bold leading-tight">{r.name}{r.employee_id === myId && <span className="ml-1 text-xs text-pink-600">(tú)</span>}</p>
+            <p className="text-xs text-rose-800/70">{r.orders_count} pedidos{i === 0 && r.total > 0 && <b className="ml-2 text-pink-600">¡Va ganando!</b>}</p>
+          </div>
+        </div>
+      ))}
+    </div>
+  )
+}
+
+function EventPicker({ events, sel, setSel }) {
+  return events.map((e) => (
+    <button key={e.id} onClick={() => setSel(e.id)}
+      className={`card w-full text-left ${sel === e.id ? 'ring-2 ring-pink-400' : ''}`}>
+      <p className="font-bold">{e.title}</p>
+      <p className="flex items-center gap-1 text-sm text-rose-800/70"><FiCalendar />{rango(e)}</p>
+    </button>
+  ))
+}
+
+function EmployeeEvents({ myId }) {
+  const [events] = useEvents()
+  const [sel, setSel] = useState(null)
+  const ev = events.find((e) => e.id === sel) || pickEvent(events)
+  return (
+    <>
+      <h2 className="font-display text-lg font-bold">Eventos</h2>
+      {!events.length && <p className="py-4 text-center text-rose-800/60">Aún no hay eventos.</p>}
+      <EventPicker events={events} sel={ev?.id} setSel={setSel} />
+      {events.length && <Ranking ev={ev} myId={myId} />}
+    </>
+  )
+}
+
+function Events() {
+  const [events, load] = useEvents()
+  const empty = { id: null, title: '', start_date: '', end_date: '' }
+  const [f, setF] = useState(empty)
+  const [sel, setSel] = useState(null)
+  const ev = events.find((e) => e.id === sel) || pickEvent(events)
+  const save = async (e) => {
+    e.preventDefault()
+    if (f.end_date < f.start_date) return errorBox('Fechas inválidas', 'La fecha "hasta" no puede ser anterior a "desde".')
+    const row = { title: f.title, start_date: f.start_date, end_date: f.end_date }
+    const { error } = f.id ? await supabase.from('events').update(row).eq('id', f.id) : await supabase.from('events').insert(row)
+    if (error) return errorBox('No se pudo guardar', error.message)
+    setF(empty); aviso('success', f.id ? 'Evento actualizado' : 'Evento creado'); load()
+  }
+  const del = async (x) => {
+    if (!(await confirmar(`Se eliminará el evento "${x.title}".`, 'Sí, eliminar'))) return
+    await supabase.from('events').delete().eq('id', x.id); load()
+  }
+  return (
+    <>
+      <form onSubmit={save} className="card space-y-3">
+        <h2 className="flex items-center gap-2 font-display text-lg font-bold"><FiCalendar className="text-pink-600" />{f.id ? 'Editar evento' : 'Nuevo evento'}</h2>
+        <input className="inp" placeholder="Título del evento" value={f.title} onChange={(e) => setF({ ...f, title: e.target.value })} required />
+        <div className="grid grid-cols-2 gap-3">
+          <label className="text-xs font-semibold text-rose-800/70">Desde
+            <input className="inp mt-1" type="date" value={f.start_date} onChange={(e) => setF({ ...f, start_date: e.target.value })} required /></label>
+          <label className="text-xs font-semibold text-rose-800/70">Hasta
+            <input className="inp mt-1" type="date" min={f.start_date} value={f.end_date} onChange={(e) => setF({ ...f, end_date: e.target.value })} required /></label>
+        </div>
+        <div className="flex gap-2">
+          <button className="btn flex-1"><FiSave className="mr-1 inline" />{f.id ? 'Guardar cambios' : 'Crear evento'}</button>
+          {f.id && <button type="button" className="btn-soft" onClick={() => setF(empty)}>Cancelar</button>}
+        </div>
+      </form>
+      <h2 className="font-display text-lg font-bold">Eventos</h2>
+      {!events.length && <p className="py-4 text-center text-rose-800/60">Aún no hay eventos.</p>}
+      {events.map((x) => (
+        <div key={x.id} className={`card flex items-center gap-2 ${ev?.id === x.id ? 'ring-2 ring-pink-400' : ''}`}>
+          <button className="flex-1 text-left" onClick={() => setSel(x.id)}>
+            <p className="font-bold">{x.title}</p>
+            <p className="flex items-center gap-1 text-sm text-rose-800/70"><FiCalendar />{rango(x)}</p>
+          </button>
+          <button className="btn-soft" aria-label="Editar" onClick={() => setF({ id: x.id, title: x.title, start_date: x.start_date, end_date: x.end_date })}><FiEdit2 size={16} /></button>
+          <button className="btn-soft" aria-label="Eliminar" onClick={() => del(x)}><FiTrash2 size={16} /></button>
+        </div>
+      ))}
+      {events.length && <Ranking ev={ev} />}
+    </>
+  )
+}
+
 function Employee({ profile }) {
   const [tab, setTab] = useState('orders')
   const [orders, setOrders] = useState([])
@@ -253,7 +395,7 @@ function Employee({ profile }) {
     load()
   }
   return (
-    <Shell profile={profile} tabs={[['orders', 'Pedidos', FiPackage], ['pays', 'Pagos', FiCreditCard]]} tab={tab} setTab={setTab}>
+    <Shell profile={profile} tabs={[['orders', 'Pedidos', FiPackage], ['pays', 'Pagos', FiCreditCard], ['events', 'Eventos', FiAward]]} tab={tab} setTab={setTab}>
       {tab === 'orders' ? (
         <>
           {open ? <OrderForm userId={profile.id} onDone={load} /> : (
@@ -263,7 +405,7 @@ function Employee({ profile }) {
           )}
           <OrderList orders={orders} onDelete={del} canDelete={open} />
         </>
-      ) : <Payments userId={profile.id} />}
+      ) : tab === 'pays' ? <Payments userId={profile.id} /> : <EmployeeEvents myId={profile.id} />}
     </Shell>
   )
 }
@@ -356,10 +498,11 @@ function Admin({ profile }) {
   const tabs = [['orders', 'Pedidos', FiPackage], ['team', 'Vendedoras', FiUsers], ['pays', 'Pagos', FiCreditCard], ['cfg', 'Encargos', FiSettings]]
   return (
     <Shell profile={profile} tabs={tabs} tab={tab} setTab={setTab}>
-      {tab === 'orders' && <><Stats t={totals(orders)} /><OrderList orders={orders} showEmployee onDelete={del} /></>}
+      {tab === 'orders' && <><Dashboard orders={orders} /><OrderList orders={orders} showEmployee onDelete={del} /></>}
       {tab === 'team' && <Employees orders={orders} reload={load} />}
       {tab === 'pays' && <Payments userId={profile.id} admin />}
       {tab === 'cfg' && (
+        <>
         <div className="card space-y-3 text-center">
           <h2 className="font-display text-lg font-bold">Encargos {open ? 'abiertos' : 'pausados'}</h2>
           <p className="text-sm text-rose-800/70">
@@ -369,6 +512,8 @@ function Admin({ profile }) {
             {open ? <FiPause className="mr-1 inline" /> : <FiPlay className="mr-1 inline" />}{open ? 'Pausar encargos' : 'Reanudar encargos'}
           </button>
         </div>
+        <Events />
+        </>
       )}
     </Shell>
   )
