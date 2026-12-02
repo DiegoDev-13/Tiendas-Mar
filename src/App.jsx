@@ -14,6 +14,7 @@ const totals = (list) => {
   return { count: list.length, total, paid, pending: total - paid }
 }
 
+const fecha = (d) => new Date(d).toLocaleDateString('es', { day: '2-digit', month: 'short', year: 'numeric' })
 const money = (n) => '$' + Number(n || 0).toFixed(2)
 
 function useSettings() {
@@ -33,7 +34,7 @@ function Logo() {
 function Stats({ t }) {
   const items = [['Total', t.total, 'text-rose-950'], ['Pagado', t.paid, 'text-green-600'], ['Pendiente', t.pending, 'text-amber-600']]
   return (
-    <div className="grid grid-cols-3 gap-2 text-center bg-white p-6 border-l-2 border-rose-800/70">
+    <div className="grid grid-cols-3 gap-2 text-center">
       {items.map(([l, v, c]) => (
         <div key={l} className="rounded-xl bg-pink-50 p-2">
           <p className="text-xs text-rose-800/70">{l}</p>
@@ -94,16 +95,21 @@ function Shell({ profile, tabs, tab, setTab, children }) {
 }
 
 function OrderForm({ userId, onDone }) {
-  const empty = { name: '', size: '', color: '', price: '', deposit: '' }
+  const empty = { name: '', size: '', color: '', price: '', deposit: '', reference: '' }
   const [f, setF] = useState(empty)
   const set = (k) => (e) => setF({ ...f, [k]: e.target.value })
   const submit = async (e) => {
     e.preventDefault()
     const price = Number(f.price), deposit = Number(f.deposit || 0)
-    const { error } = await supabase.from('orders').insert({
+    if (deposit > price) return errorBox('Abono inválido', 'El abonado no puede ser mayor al precio.')
+    const { data: order, error } = await supabase.from('orders').insert({
       employee_id: userId, name: f.name, size: f.size, color: f.color, price, deposit, paid: deposit >= price,
-    })
+    }).select().single()
     if (error) return errorBox('No se pudo guardar', 'Puede que los encargos estén pausados.')
+    if (deposit > 0) {
+      const { error: e2 } = await supabase.from('payments').insert({ order_id: order.id, employee_id: userId, reference: f.reference.trim(), amount: deposit })
+      if (e2) errorBox('El pedido se guardó, pero no el pago', e2.message)
+    }
     setF(empty); aviso('success', 'Pedido guardado'); onDone()
   }
   return (
@@ -114,8 +120,11 @@ function OrderForm({ userId, onDone }) {
         <input className="inp" placeholder="Talla" value={f.size} onChange={set('size')} required />
         <input className="inp" placeholder="Color" value={f.color} onChange={set('color')} required />
         <input className="inp" type="number" step="0.01" min="0" placeholder="Precio" value={f.price} onChange={set('price')} required />
-        <input className="inp" type="number" step="0.01" min="0" placeholder="Abonado" value={f.deposit} onChange={set('deposit')} />
+        <input className="inp" type="number" step="0.01" min="0" max={f.price || undefined} placeholder="Abonado" value={f.deposit} onChange={set('deposit')} />
       </div>
+      {Number(f.deposit) > 0 && (
+        <input className="inp" placeholder="Número de referencia del abono" value={f.reference} onChange={set('reference')} required />
+      )}
       <button className="btn w-full"><FiPlus className="mr-1 inline" />Guardar pedido</button>
     </form>
   )
@@ -145,6 +154,17 @@ function OrderList({ orders, showEmployee, onDelete, canDelete = true }) {
               </button>
             )}
           </div>
+          {o.payments?.length > 0 && (
+            <div className="mt-3 space-y-1 border-t border-pink-100 pt-3 text-sm">
+              <p className="font-bold text-pink-700">Abonos</p>
+              {[...o.payments].sort((a, b) => a.created_at.localeCompare(b.created_at)).map((p) => (
+                <div key={p.id} className="flex justify-between gap-2">
+                  <span className="text-rose-800/80">Ref. {p.reference} · {fecha(p.created_at)}</span>
+                  <b>{money(p.amount)}</b>
+                </div>
+              ))}
+            </div>
+          )}
         </div>
       ))}
     </div>
@@ -162,10 +182,13 @@ function Payments({ userId, admin }) {
   }, [])
   useEffect(() => { load() }, [load])
   const mine = orders.filter((o) => !o.paid && o.employee_id === userId)
+  const sel = orders.find((o) => o.id === f.order_id)
   const submit = async (e) => {
     e.preventDefault()
     const order = orders.find((o) => o.id === f.order_id)
     const amount = Number(f.amount)
+    const pending = Number(order.price) - Number(order.deposit)
+    if (amount > pending + 0.001) return errorBox('Monto mayor al pendiente', `Solo quedan ${money(pending)} por pagar en este pedido.`)
     const { error } = await supabase.from('payments').insert({ order_id: order.id, employee_id: userId, reference: f.reference, amount })
     if (error) return errorBox('No se pudo registrar el pago', error.message)
     const deposit = Number(order.deposit) + amount
@@ -187,7 +210,7 @@ function Payments({ userId, admin }) {
             <option value="">Elige un pedido</option>
             {mine.map((o) => <option key={o.id} value={o.id}>{o.name} · resta {money(o.price - o.deposit)}</option>)}
           </select>
-          <input className="inp" type="number" step="0.01" min="0.01" placeholder="Monto" value={f.amount} onChange={(e) => setF({ ...f, amount: e.target.value })} required />
+          <input className="inp" type="number" step="0.01" min="0.01" max={sel ? Number(sel.price) - Number(sel.deposit) : undefined} placeholder={sel ? `Monto (máx. ${money(sel.price - sel.deposit)})` : 'Monto'} value={f.amount} onChange={(e) => setF({ ...f, amount: e.target.value })} required />
           <input className="inp" placeholder="Número de referencia" value={f.reference} onChange={(e) => setF({ ...f, reference: e.target.value })} required />
           <button className="btn w-full"><FiSave className="mr-1 inline" />Guardar pago</button>
         </form>
@@ -220,10 +243,10 @@ function Employee({ profile }) {
   const [orders, setOrders] = useState([])
   const [open, reloadSettings] = useSettings()
   const load = useCallback(async () => {
-    const { data } = await supabase.from('orders').select('*').eq('employee_id', profile.id).order('created_at', { ascending: false })
+    const { data } = await supabase.from('orders').select('*, payments(*)').eq('employee_id', profile.id).order('created_at', { ascending: false })
     setOrders(data || []); reloadSettings()
   }, [profile.id, reloadSettings])
-  useEffect(() => { load() }, [load])
+  useEffect(() => { load() }, [load, tab])
   const del = async (id) => {
     const { error } = await supabase.from('orders').delete().eq('id', id)
     if (error) errorBox('No se pudo eliminar', 'Los encargos están pausados.')
@@ -320,10 +343,10 @@ function Admin({ profile }) {
   const [orders, setOrders] = useState([])
   const [open, reloadSettings] = useSettings()
   const load = useCallback(async () => {
-    const { data } = await supabase.from('orders').select('*, profiles(name)').order('created_at', { ascending: false })
+    const { data } = await supabase.from('orders').select('*, profiles(name), payments(*)').order('created_at', { ascending: false })
     setOrders(data || [])
   }, [])
-  useEffect(() => { load() }, [load])
+  useEffect(() => { load() }, [load, tab])
   const del = async (id) => { await supabase.from('orders').delete().eq('id', id); load() }
   const toggle = async () => {
     if (!(await confirmar(open ? 'Las vendedoras no podrán subir ni eliminar pedidos.' : 'Las vendedoras podrán subir pedidos de nuevo.', open ? 'Sí, pausar' : 'Sí, reanudar'))) return
