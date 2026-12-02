@@ -115,7 +115,7 @@ function OrderForm({ userId, onDone }) {
   return (
     <form onSubmit={submit} className="card space-y-3">
       <h2 className="font-display text-lg font-bold">Nuevo pedido</h2>
-      <input className="inp" placeholder="Nombre" value={f.name} onChange={set('name')} required />
+      <input className="inp" placeholder="Tipo de prenda" value={f.name} onChange={set('name')} required />
       <div className="grid grid-cols-2 gap-3">
         <input className="inp" placeholder="Talla" value={f.size} onChange={set('size')} required />
         <input className="inp" placeholder="Color" value={f.color} onChange={set('color')} required />
