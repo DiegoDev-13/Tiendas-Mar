@@ -306,7 +306,7 @@ function Ranking({ ev, myId }) {
             <p className="font-bold leading-tight">{r.name}{r.employee_id === myId && <span className="ml-1 text-xs text-pink-600">(tú)</span>}</p>
             <p className="text-xs text-rose-800/70">{r.orders_count} pedidos{i === 0 && r.total > 0 && <b className="ml-2 text-pink-600">¡Va ganando!</b>}</p>
           </div>
-          <b>{money(r.total)}</b>
+          {/* <b>{money(r.total)}</b> */}
         </div>
       ))}
     </div>
