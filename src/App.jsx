@@ -94,7 +94,7 @@ function Shell({ profile, tabs, tab, setTab, children }) {
 }
 
 function OrderForm({ userId, onDone }) {
-  const empty = { name: '', size: '', color: '', price: '', deposit: '0' }
+  const empty = { name: '', size: '', color: '', price: '', deposit: '' }
   const [f, setF] = useState(empty)
   const set = (k) => (e) => setF({ ...f, [k]: e.target.value })
   const submit = async (e) => {
