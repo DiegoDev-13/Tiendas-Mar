@@ -1,6 +1,6 @@
 import { useEffect, useState, useCallback } from 'react'
 import Swal from 'sweetalert2'
-import { FiTrash2, FiLogOut, FiPackage, FiUsers, FiCreditCard, FiPause, FiPlay, FiCheckCircle, FiChevronLeft, FiPlus, FiUserPlus, FiSave, FiMail, FiPhone, FiClock, FiSettings, FiAward, FiCalendar, FiEdit2, FiShoppingBag } from 'react-icons/fi'
+import { FiTrash2, FiLogOut, FiPackage, FiUsers, FiCreditCard, FiPause, FiPlay, FiCheckCircle, FiChevronLeft, FiPlus, FiUserPlus, FiSave, FiMail, FiPhone, FiClock, FiSettings, FiAward, FiCalendar, FiEdit2, FiShoppingBag, FiLayers } from 'react-icons/fi'
 import { supabase, tempClient } from './supabase'
 
 const PINK = '#db2777'
@@ -94,28 +94,34 @@ function Shell({ profile, tabs, tab, setTab, children }) {
   )
 }
 
-function OrderForm({ userId, onDone }) {
-  const empty = { name: '', size: '', color: '', price: '', deposit: '', reference: '' }
+function OrderForm({ userId, batches, onDone }) {
+  const empty = { batch_id: '', name: '', size: '', color: '', price: '', deposit: '', reference: '' }
   const [f, setF] = useState(empty)
   const set = (k) => (e) => setF({ ...f, [k]: e.target.value })
   const submit = async (e) => {
     e.preventDefault()
+    const batch = f.batch_id || batches[0]?.id
     const price = Number(f.price), deposit = Number(f.deposit || 0)
     if (deposit > price) return errorBox('Abono inválido', 'El abonado no puede ser mayor al precio.')
     const { data: order, error } = await supabase.from('orders').insert({
-      employee_id: userId, name: f.name, size: f.size, color: f.color, price, deposit, paid: deposit >= price,
+      employee_id: userId, batch_id: batch, name: f.name, size: f.size, color: f.color, price, deposit, paid: deposit >= price,
     }).select().single()
     if (error) return errorBox('No se pudo guardar', 'Puede que los encargos estén pausados.')
     if (deposit > 0) {
       const { error: e2 } = await supabase.from('payments').insert({ order_id: order.id, employee_id: userId, reference: f.reference.trim(), amount: deposit })
       if (e2) errorBox('El pedido se guardó, pero no el pago', e2.message)
     }
-    setF(empty); aviso('success', 'Pedido guardado'); onDone()
+    setF(empty); aviso('success', `Pedido guardado en ${batches.find((b) => b.id === batch)?.name}`); onDone()
   }
   return (
     <form onSubmit={submit} className="card space-y-3">
       <h2 className="font-display text-lg font-bold">Nuevo pedido</h2>
-      <input className="inp" placeholder="Tipo de prenda" value={f.name} onChange={set('name')} required />
+      <label className="block text-xs font-semibold text-rose-800/70">Este pedido pertenece al lote
+        <select className="inp mt-1 font-bold text-pink-700" value={f.batch_id || batches[0]?.id || ''} onChange={set('batch_id')} required>
+          {batches.map((b) => <option key={b.id} value={b.id}>{b.name}</option>)}
+        </select>
+      </label>
+      <input className="inp" placeholder="Nombre" value={f.name} onChange={set('name')} required />
       <div className="grid grid-cols-2 gap-3">
         <input className="inp" placeholder="Talla" value={f.size} onChange={set('size')} required />
         <input className="inp" placeholder="Color" value={f.color} onChange={set('color')} required />
@@ -130,7 +136,7 @@ function OrderForm({ userId, onDone }) {
   )
 }
 
-function OrderList({ orders, showEmployee, onDelete, canDelete = true }) {
+function OrderList({ orders, showEmployee, onDelete, canDelete = true, lockPaused = false }) {
   if (!orders.length) return <p className="py-8 text-center text-rose-800/60">Todavía no hay pedidos.</p>
   return (
     <div className="space-y-3">
@@ -140,6 +146,7 @@ function OrderList({ orders, showEmployee, onDelete, canDelete = true }) {
             <div>
               <p className="font-bold">{o.name}</p>
               <p className="text-sm text-rose-800/70">Talla {o.size} · {o.color}</p>
+              {o.batches?.name && <p className="text-xs font-bold text-pink-600"><FiLayers className="mr-1 inline" />{o.batches.name}</p>}
               {showEmployee && <p className="text-sm text-pink-600">Vendedora: {o.profiles?.name}</p>}
             </div>
             <span className={`rounded-full px-3 py-1 text-xs font-bold ${o.paid ? 'bg-green-100 text-green-700' : 'bg-amber-100 text-amber-700'}`}>
@@ -148,7 +155,7 @@ function OrderList({ orders, showEmployee, onDelete, canDelete = true }) {
           </div>
           <div className="mt-3 flex items-end justify-between">
             <p className="text-sm">Precio <b>{money(o.price)}</b> · Abonado <b>{money(o.deposit)}</b> · Resta <b>{money(o.price - o.deposit)}</b></p>
-            {canDelete && (
+            {canDelete && !(lockPaused && o.batches?.paused) && (
               <button className="btn-soft" aria-label="Eliminar pedido" onClick={async () => (await confirmar('Se eliminará este pedido.', 'Sí, eliminar')) && onDelete(o.id)}>
                 <FiTrash2 size={16} />
               </button>
@@ -299,6 +306,7 @@ function Ranking({ ev, myId }) {
             <p className="font-bold leading-tight">{r.name}{r.employee_id === myId && <span className="ml-1 text-xs text-pink-600">(tú)</span>}</p>
             <p className="text-xs text-rose-800/70">{r.orders_count} pedidos{i === 0 && r.total > 0 && <b className="ml-2 text-pink-600">¡Va ganando!</b>}</p>
           </div>
+          <b>{money(r.total)}</b>
         </div>
       ))}
     </div>
@@ -321,10 +329,10 @@ function EmployeeEvents({ myId }) {
   const ev = events.find((e) => e.id === sel) || pickEvent(events)
   return (
     <>
+      <Ranking ev={ev} myId={myId} />
       <h2 className="font-display text-lg font-bold">Eventos</h2>
       {!events.length && <p className="py-4 text-center text-rose-800/60">Aún no hay eventos.</p>}
       <EventPicker events={events} sel={ev?.id} setSel={setSel} />
-      {events.length && <Ranking ev={ev} myId={myId} />}
     </>
   )
 }
@@ -375,7 +383,7 @@ function Events() {
           <button className="btn-soft" aria-label="Eliminar" onClick={() => del(x)}><FiTrash2 size={16} /></button>
         </div>
       ))}
-      {events.length && <Ranking ev={ev} />}
+      <Ranking ev={ev} />
     </>
   )
 }
@@ -384,26 +392,34 @@ function Employee({ profile }) {
   const [tab, setTab] = useState('orders')
   const [orders, setOrders] = useState([])
   const [open, reloadSettings] = useSettings()
+  const [batches, setBatches] = useState([])
+  const [canOrder, setCanOrder] = useState(true)
   const load = useCallback(async () => {
-    const { data } = await supabase.from('orders').select('*, payments(*)').eq('employee_id', profile.id).order('created_at', { ascending: false })
-    setOrders(data || []); reloadSettings()
+    const { data } = await supabase.from('orders').select('*, batches(name, paused), payments(*)').eq('employee_id', profile.id).order('created_at', { ascending: false })
+    const b = await supabase.from('batches').select('*').order('created_at', { ascending: false })
+    const me = await supabase.from('profiles').select('can_order').eq('id', profile.id).single()
+    setOrders(data || []); setBatches(b.data || []); setCanOrder(me.data?.can_order !== false); reloadSettings()
   }, [profile.id, reloadSettings])
   useEffect(() => { load() }, [load, tab])
+  const active = batches.filter((b) => !b.paused)
+  const block = !open ? 'Encargos pausados: no puedes subir ni eliminar pedidos por ahora.'
+    : !canOrder ? 'La administradora pausó tu opción de subir pedidos.'
+    : !active.length ? 'No hay lotes activos por ahora.' : null
   const del = async (id) => {
     const { error } = await supabase.from('orders').delete().eq('id', id)
-    if (error) errorBox('No se pudo eliminar', 'Los encargos están pausados.')
+    if (error) errorBox('No se pudo eliminar', 'Los encargos o este lote están pausados.')
     load()
   }
   return (
     <Shell profile={profile} tabs={[['orders', 'Pedidos', FiPackage], ['pays', 'Pagos', FiCreditCard], ['events', 'Eventos', FiAward]]} tab={tab} setTab={setTab}>
       {tab === 'orders' ? (
         <>
-          {open ? <OrderForm userId={profile.id} onDone={load} /> : (
+          {!block ? <OrderForm userId={profile.id} batches={active} onDone={load} /> : (
             <div className="card border-amber-200 bg-amber-50 text-center font-semibold text-amber-800">
-              <FiPause className="mr-1 inline" />Encargos pausados: no puedes subir ni eliminar pedidos por ahora.
+              <FiPause className="mr-1 inline" />{block}
             </div>
           )}
-          <OrderList orders={orders} onDelete={del} canDelete={open} />
+          <OrderList orders={orders} onDelete={del} canDelete={open} lockPaused />
         </>
       ) : tab === 'pays' ? <Payments userId={profile.id} /> : <EmployeeEvents myId={profile.id} />}
     </Shell>
@@ -480,12 +496,92 @@ function Employees({ orders, reload }) {
   )
 }
 
+function Batches({ orders, reload }) {
+  const [batches, setBatches] = useState([])
+  const [team, setTeam] = useState([])
+  const [name, setName] = useState('')
+  const load = useCallback(async () => {
+    const b = await supabase.from('batches').select('*').order('created_at', { ascending: false })
+    const t = await supabase.from('profiles').select('id, name, can_order').eq('role', 'employee').order('name')
+    setBatches(b.data || []); setTeam(t.data || [])
+  }, [])
+  useEffect(() => { load() }, [load])
+  const create = async (e) => {
+    e.preventDefault()
+    const { error } = await supabase.from('batches').insert({ name: name.trim() })
+    if (error) return errorBox('No se pudo crear el lote', error.message)
+    setName(''); aviso('success', 'Lote creado'); load()
+  }
+  const toggleBatch = async (b) => {
+    const text = b.paused ? 'Las vendedoras podrán subir pedidos a este lote.' : 'Las vendedoras no podrán subir ni eliminar pedidos de este lote.'
+    if (!(await confirmar(text, b.paused ? 'Sí, reanudar' : 'Sí, pausar'))) return
+    await supabase.from('batches').update({ paused: !b.paused }).eq('id', b.id)
+    aviso('success', b.paused ? 'Lote reanudado' : 'Lote pausado'); load()
+  }
+  const delBatch = async (b, count) => {
+    const text = count
+      ? `Se eliminará "${b.name}" y sus ${count} pedidos (con sus pagos). Esta acción no se puede deshacer.`
+      : `Se eliminará "${b.name}".`
+    if (!(await confirmar(text, 'Sí, eliminar'))) return
+    const { error } = await supabase.from('batches').delete().eq('id', b.id)
+    if (error) return errorBox('No se pudo eliminar el lote', error.message)
+    aviso('success', 'Lote eliminado'); load(); reload()
+  }
+  const toggleSeller = async (p) => {
+    const text = p.can_order ? `${p.name} no podrá subir pedidos nuevos.` : `${p.name} podrá subir pedidos de nuevo.`
+    if (!(await confirmar(text, p.can_order ? 'Sí, pausar' : 'Sí, reanudar'))) return
+    await supabase.from('profiles').update({ can_order: !p.can_order }).eq('id', p.id)
+    aviso('success', p.can_order ? 'Vendedora pausada' : 'Vendedora reanudada'); load()
+  }
+  return (
+    <>
+      <form onSubmit={create} className="card space-y-3">
+        <h2 className="flex items-center gap-2 font-display text-lg font-bold"><FiLayers className="text-pink-600" />Nuevo lote</h2>
+        <input className="inp" placeholder="Nombre del lote (ej. Lote 4)" value={name} onChange={(e) => setName(e.target.value)} required />
+        <button className="btn w-full"><FiPlus className="mr-1 inline" />Crear lote</button>
+      </form>
+      <h2 className="font-display text-lg font-bold">Lotes</h2>
+      {!batches.length && <p className="py-4 text-center text-rose-800/60">Aún no hay lotes.</p>}
+      {batches.map((b) => {
+        const t = totals(orders.filter((o) => o.batch_id === b.id))
+        return (
+          <div key={b.id} className="card space-y-3">
+            <div className="flex items-center justify-between">
+              <p className="font-bold">{b.name}</p>
+              <span className={`rounded-full px-3 py-1 text-xs font-bold ${b.paused ? 'bg-amber-100 text-amber-700' : 'bg-green-100 text-green-700'}`}>{b.paused ? 'Pausado' : 'Activo'}</span>
+            </div>
+            <p className="text-sm text-rose-800/80"><b>{t.count}</b> pedidos · Total <b>{money(t.total)}</b></p>
+            <div className="flex gap-2">
+              <button className="btn-soft" onClick={() => toggleBatch(b)}>
+                {b.paused ? <FiPlay className="mr-1 inline" /> : <FiPause className="mr-1 inline" />}{b.paused ? 'Reanudar lote' : 'Pausar lote'}
+              </button>
+              <button className="btn-soft" aria-label="Eliminar lote" onClick={() => delBatch(b, t.count)}><FiTrash2 size={16} /></button>
+            </div>
+          </div>
+        )
+      })}
+      <h2 className="font-display text-lg font-bold">Subir pedidos por vendedora</h2>
+      {team.map((p) => (
+        <div key={p.id} className="card flex items-center justify-between gap-2">
+          <div>
+            <p className="font-bold">{p.name}</p>
+            <p className={`text-xs font-bold ${p.can_order ? 'text-green-600' : 'text-amber-600'}`}>{p.can_order ? 'Puede subir pedidos' : 'Pausada'}</p>
+          </div>
+          <button className="btn-soft" onClick={() => toggleSeller(p)}>
+            {p.can_order ? <FiPause className="mr-1 inline" /> : <FiPlay className="mr-1 inline" />}{p.can_order ? 'Pausar' : 'Reanudar'}
+          </button>
+        </div>
+      ))}
+    </>
+  )
+}
+
 function Admin({ profile }) {
   const [tab, setTab] = useState('orders')
   const [orders, setOrders] = useState([])
   const [open, reloadSettings] = useSettings()
   const load = useCallback(async () => {
-    const { data } = await supabase.from('orders').select('*, profiles(name), payments(*)').order('created_at', { ascending: false })
+    const { data } = await supabase.from('orders').select('*, profiles(name), batches(name, paused), payments(*)').order('created_at', { ascending: false })
     setOrders(data || [])
   }, [])
   useEffect(() => { load() }, [load, tab])
@@ -495,11 +591,12 @@ function Admin({ profile }) {
     await supabase.from('settings').update({ orders_open: !open }).eq('id', 1)
     reloadSettings(); aviso('success', open ? 'Encargos pausados' : 'Encargos reanudados')
   }
-  const tabs = [['orders', 'Pedidos', FiPackage], ['team', 'Vendedoras', FiUsers], ['pays', 'Pagos', FiCreditCard], ['cfg', 'Encargos', FiSettings]]
+  const tabs = [['orders', 'Pedidos', FiPackage], ['team', 'Vendedoras', FiUsers], ['batches', 'Lotes', FiLayers], ['pays', 'Pagos', FiCreditCard], ['cfg', 'Encargos', FiSettings]]
   return (
     <Shell profile={profile} tabs={tabs} tab={tab} setTab={setTab}>
       {tab === 'orders' && <><Dashboard orders={orders} /><OrderList orders={orders} showEmployee onDelete={del} /></>}
       {tab === 'team' && <Employees orders={orders} reload={load} />}
+      {tab === 'batches' && <Batches orders={orders} reload={load} />}
       {tab === 'pays' && <Payments userId={profile.id} admin />}
       {tab === 'cfg' && (
         <>
