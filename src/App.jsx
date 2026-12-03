@@ -126,7 +126,7 @@ function OrderForm({ userId, batches, onDone }) {
         </select>
       </label>
       <input className="inp" placeholder="Tipo de prenda" value={f.name} onChange={set('name')} required />
-      <input className="inp" placeholder="Nombre de empleada" value={f.employee_name} onChange={set('employee_name')} required />
+      <input className="inp" placeholder="Nombre de clienta" value={f.employee_name} onChange={set('employee_name')} required />
       <div className="grid grid-cols-2 gap-3">
         <input className="inp" placeholder="Talla" value={f.size} onChange={set('size')} required />
         <input className="inp" placeholder="Color" value={f.color} onChange={set('color')} required />
@@ -175,7 +175,7 @@ function OrderList({ orders, showEmployee, onDelete, onChange, editable = false,
             <div>
               <p className="font-bold">{o.name}</p>
               <p className="text-sm text-rose-800/70">Talla {o.size} · {o.color}</p>
-              {o.employee_name && <p className="text-sm text-rose-800/70">Empleada: {o.employee_name}</p>}
+              {o.employee_name && <p className="text-sm text-rose-800/70">Cliente: {o.employee_name}</p>}
               <p className="text-xs text-rose-800/60"><FiCalendar className="mr-1 inline" />{fecha(o.created_at)}</p>
               {o.delivered && o.delivered_at && <p className="text-xs font-bold text-sky-700"><FiTruck className="mr-1 inline" />Entregado el {fecha(o.delivered_at)}</p>}
               {o.batches?.name && <p className="text-xs font-bold text-pink-600"><FiLayers className="mr-1 inline" />{o.batches.name}</p>}
