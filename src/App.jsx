@@ -1,6 +1,6 @@
 import { useEffect, useState, useCallback } from 'react'
 import Swal from 'sweetalert2'
-import { FiTrash2, FiLogOut, FiPackage, FiUsers, FiCreditCard, FiPause, FiPlay, FiCheckCircle, FiChevronLeft, FiPlus, FiUserPlus, FiSave, FiMail, FiPhone, FiClock, FiSettings, FiAward, FiCalendar, FiEdit2, FiShoppingBag, FiLayers, FiList, FiUser, FiCopy } from 'react-icons/fi'
+import { FiTrash2, FiLogOut, FiPackage, FiUsers, FiCreditCard, FiPause, FiPlay, FiCheckCircle, FiChevronLeft, FiPlus, FiUserPlus, FiSave, FiMail, FiPhone, FiClock, FiSettings, FiAward, FiCalendar, FiEdit2, FiShoppingBag, FiLayers, FiList, FiUser, FiCopy, FiTruck } from 'react-icons/fi'
 import { supabase, tempClient } from './supabase'
 
 const PINK = '#db2777'
@@ -12,7 +12,7 @@ const errorBox = (title, text) => Swal.fire({ icon: 'error', title, text, confir
 const totals = (list) => {
   const total = list.reduce((s, o) => s + Number(o.price), 0)
   const paid = list.reduce((s, o) => s + Number(o.deposit), 0)
-  return { count: list.length, total, paid, pending: total - paid }
+  return { count: list.length, total, paid, pending: total - paid, delivered: list.filter((o) => o.delivered).length }
 }
 
 const fecha = (d) => new Date(d).toLocaleDateString('es', { day: '2-digit', month: 'short', year: 'numeric' })
@@ -126,7 +126,7 @@ function OrderForm({ userId, batches, onDone }) {
         </select>
       </label>
       <input className="inp" placeholder="Tipo de prenda" value={f.name} onChange={set('name')} required />
-      <input className="inp" placeholder="Nombre de cliente" value={f.employee_name} onChange={set('employee_name')} required />
+      <input className="inp" placeholder="Nombre de empleada" value={f.employee_name} onChange={set('employee_name')} required />
       <div className="grid grid-cols-2 gap-3">
         <input className="inp" placeholder="Talla" value={f.size} onChange={set('size')} required />
         <input className="inp" placeholder="Color" value={f.color} onChange={set('color')} required />
@@ -141,7 +141,31 @@ function OrderForm({ userId, batches, onDone }) {
   )
 }
 
-function OrderList({ orders, showEmployee, onDelete, canDelete = true, lockPaused = false }) {
+function OrderList({ orders, showEmployee, onDelete, onChange, editable = false, batches = [], canDelete = true, lockPaused = false }) {
+  const toggleDelivered = async (o) => {
+    const { error } = await supabase.from('orders').update({ delivered: !o.delivered, delivered_at: o.delivered ? null : new Date().toISOString() }).eq('id', o.id)
+    if (error) return errorBox('No se pudo actualizar', error.message)
+    aviso('success', o.delivered ? 'Marcado como no entregado' : 'Marcado como entregado'); onChange?.()
+  }
+  const edit = async (o) => {
+    const opts = batches.map((b) => `<option value="${b.id}" ${b.id === o.batch_id ? 'selected' : ''}>${esc(b.name)}</option>`).join('')
+    const inp = (id, ph, v, t = 'text') => `<input id="ed-${id}" class="swal2-input" type="${t}" step="0.01" placeholder="${ph}" value="${esc(v)}">`
+    const r = await Swal.fire({
+      title: 'Editar pedido', showCancelButton: true, confirmButtonColor: PINK, confirmButtonText: 'Guardar', cancelButtonText: 'Cancelar',
+      html: `<select id="ed-batch" class="swal2-select">${opts}</select>${inp('name', 'Tipo de prenda', o.name)}${inp('emp', 'Nombre de empleada', o.employee_name)}${inp('size', 'Talla', o.size)}${inp('color', 'Color', o.color)}${inp('price', 'Precio', o.price, 'number')}`,
+      preConfirm: () => {
+        const g = (id) => document.getElementById('ed-' + id).value.trim()
+        return { batch_id: g('batch'), name: g('name'), employee_name: g('emp'), size: g('size'), color: g('color'), price: Number(g('price')) }
+      },
+    })
+    if (!r.isConfirmed) return
+    const v = r.value
+    if (!v.name || !v.size || !v.color || !(v.price >= 0)) return errorBox('Datos inválidos', 'Completa tipo de prenda, talla, color y precio.')
+    if (v.price < Number(o.deposit)) return errorBox('Precio inválido', `El precio no puede ser menor a lo abonado (${money(o.deposit)}).`)
+    const { error } = await supabase.from('orders').update({ ...v, paid: Number(o.deposit) >= v.price }).eq('id', o.id)
+    if (error) return errorBox('No se pudo editar', error.message)
+    aviso('success', 'Pedido actualizado'); onChange?.()
+  }
   if (!orders.length) return <p className="py-8 text-center text-rose-800/60">Todavía no hay pedidos.</p>
   return (
     <div className="space-y-3">
@@ -151,17 +175,25 @@ function OrderList({ orders, showEmployee, onDelete, canDelete = true, lockPause
             <div>
               <p className="font-bold">{o.name}</p>
               <p className="text-sm text-rose-800/70">Talla {o.size} · {o.color}</p>
-              {o.employee_name && <p className="text-sm text-rose-800/70">Cliente: {o.employee_name}</p>}
+              {o.employee_name && <p className="text-sm text-rose-800/70">Empleada: {o.employee_name}</p>}
               <p className="text-xs text-rose-800/60"><FiCalendar className="mr-1 inline" />{fecha(o.created_at)}</p>
+              {o.delivered && o.delivered_at && <p className="text-xs font-bold text-sky-700"><FiTruck className="mr-1 inline" />Entregado el {fecha(o.delivered_at)}</p>}
               {o.batches?.name && <p className="text-xs font-bold text-pink-600"><FiLayers className="mr-1 inline" />{o.batches.name}</p>}
               {showEmployee && <p className="text-sm text-pink-600">Vendedora: {o.profiles?.name}</p>}
             </div>
-            <span className={`rounded-full px-3 py-1 text-xs font-bold ${o.paid ? 'bg-green-100 text-green-700' : 'bg-amber-100 text-amber-700'}`}>
-              {o.paid ? 'Pagado' : 'No pagado'}
-            </span>
+            <div className="flex flex-col items-end gap-1">
+              <span className={`rounded-full px-3 py-1 text-xs font-bold ${o.paid ? 'bg-green-100 text-green-700' : 'bg-amber-100 text-amber-700'}`}>
+                {o.paid ? 'Pagado' : 'No pagado'}
+              </span>
+              <span className={`rounded-full px-3 py-1 text-xs font-bold ${o.delivered ? 'bg-sky-100 text-sky-700' : 'bg-rose-100 text-rose-700'}`}>
+                {o.delivered ? 'Entregado' : 'No entregado'}
+              </span>
+            </div>
           </div>
-          <div className="mt-3 flex items-end justify-between">
-            <p className="text-sm">Precio <b>{money(o.price)}</b> · Abonado <b>{money(o.deposit)}</b> · Resta <b>{money(o.price - o.deposit)}</b></p>
+          <p className="mt-3 text-sm">Precio <b>{money(o.price)}</b> · Abonado <b>{money(o.deposit)}</b> · Resta <b>{money(o.price - o.deposit)}</b></p>
+          <div className="mt-3 flex flex-wrap justify-end gap-2">
+            <button className="btn-soft" onClick={() => toggleDelivered(o)}><FiTruck className="mr-1 inline" />{o.delivered ? 'Volver a no entregado' : 'Marcar entregado'}</button>
+            {editable && <button className="btn-soft" aria-label="Editar pedido" onClick={() => edit(o)}><FiEdit2 size={16} /></button>}
             {canDelete && !(lockPaused && o.batches?.paused) && (
               <button className="btn-soft" aria-label="Eliminar pedido" onClick={async () => (await confirmar('Se eliminará este pedido.', 'Sí, eliminar')) && onDelete(o.id)}>
                 <FiTrash2 size={16} />
@@ -460,6 +492,7 @@ function Employee({ profile, onRefresh }) {
   const [open, reloadSettings] = useSettings()
   const [batches, setBatches] = useState([])
   const [canOrder, setCanOrder] = useState(true)
+  const [selBatch, setSelBatch] = useState(null)
   const load = useCallback(async () => {
     const { data } = await supabase.from('orders').select('*, batches(name, paused), payments(*)').eq('employee_id', profile.id).order('created_at', { ascending: false })
     const b = await supabase.from('batches').select('*').order('created_at', { ascending: false })
@@ -480,19 +513,19 @@ function Employee({ profile, onRefresh }) {
     <Shell profile={profile} tabs={[['orders', 'Pedidos', FiPackage], ['pays', 'Pagos', FiCreditCard], ['events', 'Eventos', FiAward]]} tab={tab} setTab={setTab} onProfile={editProfile}>
       {tab === 'orders' ? (
         <>
-          {!block ? <OrderForm userId={profile.id} batches={active} onDone={load} /> : (
+          {selBatch ? null : !block ? <OrderForm userId={profile.id} batches={active} onDone={load} /> : (
             <div className="card border-amber-200 bg-amber-50 text-center font-semibold text-amber-800">
               <FiPause className="mr-1 inline" />{block}
             </div>
           )}
-          <OrderList orders={orders} onDelete={del} canDelete={open} lockPaused />
+          <HomeLotes orders={orders} batches={batches} onDelete={del} onChange={load} sel={selBatch} setSel={setSelBatch} admin={false} canDelete={open} lockPaused />
         </>
       ) : tab === 'pays' ? <Payments userId={profile.id} /> : <EmployeeEvents myId={profile.id} />}
     </Shell>
   )
 }
 
-function Employees({ orders, reload }) {
+function Employees({ orders, batches, reload }) {
   const [list, setList] = useState([])
   const [sel, setSel] = useState(null)
   const [f, setF] = useState({ name: '', email: '', phone: '', password: '' })
@@ -531,7 +564,7 @@ function Employees({ orders, reload }) {
           <Stats t={totals(mine)} />
           <button className="btn-soft" onClick={() => remove(p)}><FiTrash2 className="mr-1 inline" />Eliminar empleada</button>
         </div>
-        <OrderList orders={mine} onDelete={delOrder} />
+        <OrderList orders={mine} onDelete={delOrder} onChange={reload} editable batches={batches} />
       </>
     )
   }
@@ -642,8 +675,7 @@ function Batches({ orders, reload }) {
   )
 }
 
-function HomeLotes({ orders, batches, onDelete }) {
-  const [sel, setSel] = useState(null)
+function HomeLotes({ orders, batches, onDelete, onChange, sel, setSel, admin = true, canDelete = true, lockPaused = false }) {
   const b = batches.find((x) => x.id === sel)
   if (b) {
     const list = orders.filter((o) => o.batch_id === b.id)
@@ -664,7 +696,7 @@ function HomeLotes({ orders, batches, onDelete }) {
           <h2 className="font-display text-xl font-bold">{b.name}</h2>
           <Stats t={totals(list)} />
         </div>
-        <div className="card space-y-2">
+        {admin && <div className="card space-y-2">
           <div className="flex items-center justify-between">
             <h2 className="flex items-center gap-2 font-display text-lg font-bold"><FiList className="text-pink-600" />Resumen para pedir</h2>
             {rows.length > 0 && <button className="btn-soft" onClick={copy}><FiCopy className="mr-1 inline" />Copiar</button>}
@@ -676,9 +708,9 @@ function HomeLotes({ orders, batches, onDelete }) {
               <span className="text-sm font-semibold">{r.o.name} · Talla {r.o.size} · {r.o.color}</span>
             </div>
           ))}
-        </div>
+        </div>}
         <h2 className="font-display text-lg font-bold">Todos los pedidos ({list.length})</h2>
-        <OrderList orders={list} showEmployee onDelete={onDelete} />
+        <OrderList orders={list} showEmployee={admin} onDelete={onDelete} onChange={onChange} canDelete={canDelete} lockPaused={lockPaused} editable={admin} batches={batches} />
       </>
     )
   }
@@ -691,10 +723,11 @@ function HomeLotes({ orders, batches, onDelete }) {
         return (
           <button key={x.id} className="card w-full space-y-3 text-left" onClick={() => setSel(x.id)}>
             <div className="flex items-center justify-between">
-              <span className="flex items-center gap-2 font-bold"><FiLayers className="text-pink-600" />{x.name}</span>
+              <span className="flex items-center gap-2 font-bold"><FiLayers className="text-pink-600" />{x.name}{x.paused && <span className="rounded-full bg-amber-100 px-2 py-0.5 text-xs font-bold text-amber-700">Pausado</span>}</span>
               <span className="rounded-full bg-pink-100 px-3 py-1 text-sm font-bold text-pink-700">{t.count} pedidos</span>
             </div>
             <Stats t={t} />
+            <p className="text-xs font-semibold text-rose-800/70"><FiTruck className="mr-1 inline" />{t.delivered} entregados · {t.count - t.delivered} sin entregar</p>
           </button>
         )
       })}
@@ -705,6 +738,7 @@ function HomeLotes({ orders, batches, onDelete }) {
 function Admin({ profile }) {
   const [tab, setTab] = useState('orders')
   const [batches, setBatches] = useState([])
+  const [selBatch, setSelBatch] = useState(null)
   const [orders, setOrders] = useState([])
   const [open, reloadSettings] = useSettings()
   const load = useCallback(async () => {
@@ -722,8 +756,8 @@ function Admin({ profile }) {
   const tabs = [['orders', 'Pedidos', FiPackage], ['team', 'Vendedoras', FiUsers], ['batches', 'Lotes', FiLayers], ['pays', 'Pagos', FiCreditCard], ['cfg', 'Encargos', FiSettings]]
   return (
     <Shell profile={profile} tabs={tabs} tab={tab} setTab={setTab}>
-      {tab === 'orders' && <><Dashboard orders={orders} /><HomeLotes orders={orders} batches={batches} onDelete={del} /></>}
-      {tab === 'team' && <Employees orders={orders} reload={load} />}
+      {tab === 'orders' && <>{!selBatch && <Dashboard orders={orders} />}<HomeLotes orders={orders} batches={batches} onDelete={del} onChange={load} sel={selBatch} setSel={setSelBatch} /></>}
+      {tab === 'team' && <Employees orders={orders} batches={batches} reload={load} />}
       {tab === 'batches' && <Batches orders={orders} reload={load} />}
       {tab === 'pays' && <Payments userId={profile.id} admin />}
       {tab === 'cfg' && (
