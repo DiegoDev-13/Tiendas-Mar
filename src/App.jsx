@@ -1,6 +1,7 @@
-import { useEffect, useState, useCallback } from 'react'
+import { useEffect, useState, useCallback, useRef } from 'react'
+import Chart from 'chart.js/auto'
 import Swal from 'sweetalert2'
-import { FiTrash2, FiLogOut, FiPackage, FiUsers, FiCreditCard, FiPause, FiPlay, FiCheckCircle, FiChevronLeft, FiPlus, FiUserPlus, FiSave, FiMail, FiPhone, FiClock, FiSettings, FiAward, FiCalendar, FiEdit2, FiShoppingBag, FiLayers, FiList, FiUser, FiCopy, FiTruck } from 'react-icons/fi'
+import { FiTrash2, FiLogOut, FiPackage, FiUsers, FiCreditCard, FiPause, FiPlay, FiCheckCircle, FiChevronLeft, FiPlus, FiUserPlus, FiSave, FiMail, FiPhone, FiClock, FiSettings, FiAward, FiCalendar, FiEdit2, FiShoppingBag, FiLayers, FiList, FiUser, FiCopy, FiTruck, FiBarChart2 } from 'react-icons/fi'
 import { supabase, tempClient } from './supabase'
 
 const PINK = '#db2777'
@@ -70,9 +71,9 @@ function Login() {
   )
 }
 
-function Shell({ profile, tabs, tab, setTab, onProfile, children }) {
+function Shell({ profile, tabs, tab, setTab, onProfile, wide, children }) {
   return (
-    <div className="mx-auto min-h-screen max-w-3xl pb-24">
+    <div className={`mx-auto min-h-screen pb-24 ${wide ? 'max-w-6xl' : 'max-w-3xl'}`}>
       <header className="sticky top-0 z-10 flex items-center justify-between border-b border-pink-100 bg-pink-50/95 px-4 py-3 backdrop-blur">
         <div className="flex items-baseline gap-2">
           <Logo />
@@ -85,7 +86,7 @@ function Shell({ profile, tabs, tab, setTab, onProfile, children }) {
       </header>
       <main className="space-y-4 p-4">{children}</main>
       <nav className="fixed inset-x-0 bottom-0 border-t border-pink-100 bg-white">
-        <div className="mx-auto flex max-w-3xl">
+        <div className={`mx-auto flex ${wide ? 'max-w-6xl' : 'max-w-3xl'}`}>
           {tabs.map(([k, label, Icon]) => (
             <button key={k} onClick={() => setTab(k)}
               className={`flex flex-1 flex-col items-center gap-0.5 py-2.5 text-xs font-bold ${tab === k ? 'border-t-2 border-pink-600 text-pink-600' : 'text-rose-900/60'}`}>
@@ -152,7 +153,7 @@ function OrderList({ orders, showEmployee, onDelete, onChange, editable = false,
     const inp = (id, ph, v, t = 'text') => `<input id="ed-${id}" class="swal2-input" type="${t}" step="0.01" placeholder="${ph}" value="${esc(v)}">`
     const r = await Swal.fire({
       title: 'Editar pedido', showCancelButton: true, confirmButtonColor: PINK, confirmButtonText: 'Guardar', cancelButtonText: 'Cancelar',
-      html: `<select id="ed-batch" class="swal2-select">${opts}</select>${inp('name', 'Tipo de prenda', o.name)}${inp('emp', 'Nombre de empleada', o.employee_name)}${inp('size', 'Talla', o.size)}${inp('color', 'Color', o.color)}${inp('price', 'Precio', o.price, 'number')}`,
+      html: `<select id="ed-batch" class="swal2-select">${opts}</select>${inp('name', 'Tipo de prenda', o.name)}${inp('emp', 'Nombre de cliente', o.employee_name)}${inp('size', 'Talla', o.size)}${inp('color', 'Color', o.color)}${inp('price', 'Precio', o.price, 'number')}`,
       preConfirm: () => {
         const g = (id) => document.getElementById('ed-' + id).value.trim()
         return { batch_id: g('batch'), name: g('name'), employee_name: g('emp'), size: g('size'), color: g('color'), price: Number(g('price')) }
@@ -175,7 +176,7 @@ function OrderList({ orders, showEmployee, onDelete, onChange, editable = false,
             <div>
               <p className="font-bold">{o.name}</p>
               <p className="text-sm text-rose-800/70">Talla {o.size} · {o.color}</p>
-              {o.employee_name && <p className="text-sm text-rose-800/70">Cliente: {o.employee_name}</p>}
+              {o.employee_name && <p className="text-sm text-rose-800/70">cliente: {o.employee_name}</p>}
               <p className="text-xs text-rose-800/60"><FiCalendar className="mr-1 inline" />{fecha(o.created_at)}</p>
               {o.delivered && o.delivered_at && <p className="text-xs font-bold text-sky-700"><FiTruck className="mr-1 inline" />Entregado el {fecha(o.delivered_at)}</p>}
               {o.batches?.name && <p className="text-xs font-bold text-pink-600"><FiLayers className="mr-1 inline" />{o.batches.name}</p>}
@@ -735,10 +736,123 @@ function HomeLotes({ orders, batches, onDelete, onChange, sel, setSel, admin = t
   )
 }
 
+function useDesktop() {
+  const q = '(min-width: 1024px)'
+  const [d, setD] = useState(() => window.matchMedia(q).matches)
+  useEffect(() => {
+    const m = window.matchMedia(q), f = () => setD(m.matches)
+    m.addEventListener('change', f)
+    return () => m.removeEventListener('change', f)
+  }, [])
+  return d
+}
+
+Chart.defaults.font.family = 'Nunito, system-ui, sans-serif'
+
+function ChartCanvas({ type, data, options }) {
+  const ref = useRef(null)
+  useEffect(() => {
+    const c = new Chart(ref.current, { type, data, options: { responsive: true, maintainAspectRatio: false, ...options } })
+    return () => c.destroy()
+  }, [type, JSON.stringify(data)])
+  return <div className="relative h-72"><canvas ref={ref} /></div>
+}
+
+const keyOf = (d, g) => {
+  if (g === 'month') return d.toLocaleDateString('en-CA').slice(0, 7)
+  const x = new Date(d)
+  if (g === 'week') x.setDate(x.getDate() - ((x.getDay() + 6) % 7))
+  return x.toLocaleDateString('en-CA')
+}
+
+function Statistics({ orders }) {
+  const [g, setG] = useState('day')
+  const now = new Date()
+  const buckets = []
+  if (g === 'day') for (let i = 29; i >= 0; i--) { const d = new Date(now); d.setDate(now.getDate() - i); buckets.push(keyOf(d, 'day')) }
+  if (g === 'week') for (let i = 11; i >= 0; i--) { const d = new Date(now); d.setDate(now.getDate() - i * 7); buckets.push(keyOf(d, 'week')) }
+  if (g === 'month') for (let i = 11; i >= 0; i--) buckets.push(keyOf(new Date(now.getFullYear(), now.getMonth() - i, 1), 'month'))
+  const label = (k) => g === 'month'
+    ? new Date(k + '-01T12:00').toLocaleDateString('es', { month: 'short', year: '2-digit' })
+    : (g === 'week' ? 'Sem ' : '') + new Date(k + 'T12:00').toLocaleDateString('es', { day: '2-digit', month: 'short' })
+
+  const set = new Set(buckets)
+  const list = orders.filter((o) => set.has(keyOf(new Date(o.created_at), g)))
+  const sales = Object.fromEntries(buckets.map((k) => [k, { total: 0, count: 0 }]))
+  list.forEach((o) => { const b = sales[keyOf(new Date(o.created_at), g)]; b.total += Number(o.price); b.count++ })
+
+  const t = totals(list)
+  const kpis = [['Total vendido', money(t.total), FiShoppingBag], ['Pedidos', t.count, FiPackage], ['Ticket promedio', money(t.count ? t.total / t.count : 0), FiList], ['Cobrado', money(t.paid), FiCheckCircle]]
+
+  const prod = {}
+  list.forEach((o) => {
+    const k = o.name.trim().toLowerCase()
+    ;(prod[k] ||= { name: o.name.trim(), qty: 0, total: 0 }).qty++
+    prod[k].total += Number(o.price)
+  })
+  const top = Object.values(prod).sort((a, b) => b.qty - a.qty || b.total - a.total).slice(0, 10)
+
+  const periods = [['day', 'Día', 'Últimos 30 días'], ['week', 'Semana', 'Últimas 12 semanas'], ['month', 'Mes', 'Últimos 12 meses']]
+  return (
+    <>
+      <div className="flex items-center justify-between">
+        <h2 className="flex items-center gap-2 font-display text-2xl font-bold"><FiBarChart2 className="text-pink-600" />Estadísticas de ventas</h2>
+        <div className="flex gap-1 rounded-xl bg-pink-100 p-1">
+          {periods.map(([k, l]) => (
+            <button key={k} onClick={() => setG(k)} className={`rounded-lg px-4 py-2 text-sm font-bold ${g === k ? 'bg-white text-pink-600 shadow-sm' : 'text-rose-900/60'}`}>{l}</button>
+          ))}
+        </div>
+      </div>
+      <p className="text-sm text-rose-800/70">{periods.find((p) => p[0] === g)[2]}</p>
+      <div className="grid grid-cols-4 gap-4">
+        {kpis.map(([l, v, Icon]) => (
+          <div key={l} className="card">
+            <p className="flex items-center gap-1 text-sm font-semibold text-rose-800/70"><Icon />{l}</p>
+            <p className="text-2xl font-bold text-pink-600">{v}</p>
+          </div>
+        ))}
+      </div>
+      <div className="card">
+        <h3 className="mb-2 font-display text-lg font-bold">Ventas por {g === 'day' ? 'día' : g === 'week' ? 'semana' : 'mes'}</h3>
+        <ChartCanvas type="bar" data={{
+          labels: buckets.map(label),
+          datasets: [
+            { type: 'bar', label: 'Ventas ($)', data: buckets.map((k) => sales[k].total), backgroundColor: '#f472b6', borderRadius: 6, yAxisID: 'y' },
+            { type: 'line', label: 'Pedidos', data: buckets.map((k) => sales[k].count), borderColor: '#9d174d', backgroundColor: '#9d174d', tension: 0.3, yAxisID: 'y1' },
+          ],
+        }} options={{
+          scales: { y: { beginAtZero: true, ticks: { callback: (v) => '$' + v } }, y1: { beginAtZero: true, position: 'right', grid: { drawOnChartArea: false }, ticks: { precision: 0 } } },
+        }} />
+      </div>
+      <div className="grid grid-cols-2 gap-4">
+        <div className="card">
+          <h3 className="mb-2 font-display text-lg font-bold">Productos más vendidos</h3>
+          {top.length ? (
+            <ChartCanvas type="bar" data={{ labels: top.map((p) => p.name), datasets: [{ label: 'Unidades', data: top.map((p) => p.qty), backgroundColor: '#ec4899', borderRadius: 6 }] }}
+              options={{ indexAxis: 'y', plugins: { legend: { display: false } }, scales: { x: { beginAtZero: true, ticks: { precision: 0 } } } }} />
+          ) : <p className="py-10 text-center text-rose-800/60">Sin ventas en este período.</p>}
+        </div>
+        <div className="card">
+          <h3 className="mb-2 font-display text-lg font-bold">Ranking de productos</h3>
+          {top.map((p, i) => (
+            <div key={p.name} className="flex items-center gap-3 border-b border-pink-50 py-2 last:border-0">
+              <span className="flex h-7 w-7 items-center justify-center rounded-full bg-pink-100 text-sm font-bold text-pink-700">{i + 1}</span>
+              <span className="flex-1 font-semibold">{p.name}</span>
+              <span className="text-sm text-rose-800/70">{p.qty} uds</span>
+              <b className="w-24 text-right">{money(p.total)}</b>
+            </div>
+          ))}
+        </div>
+      </div>
+    </>
+  )
+}
+
 function Admin({ profile }) {
   const [tab, setTab] = useState('orders')
   const [batches, setBatches] = useState([])
   const [selBatch, setSelBatch] = useState(null)
+  const desktop = useDesktop()
   const [orders, setOrders] = useState([])
   const [open, reloadSettings] = useSettings()
   const load = useCallback(async () => {
@@ -753,13 +867,16 @@ function Admin({ profile }) {
     await supabase.from('settings').update({ orders_open: !open }).eq('id', 1)
     reloadSettings(); aviso('success', open ? 'Encargos pausados' : 'Encargos reanudados')
   }
-  const tabs = [['orders', 'Pedidos', FiPackage], ['team', 'Vendedoras', FiUsers], ['batches', 'Lotes', FiLayers], ['pays', 'Pagos', FiCreditCard], ['cfg', 'Encargos', FiSettings]]
+  const base = [['orders', 'Pedidos', FiPackage], ['team', 'Vendedoras', FiUsers], ['batches', 'Lotes', FiLayers], ['pays', 'Pagos', FiCreditCard], ['cfg', 'Encargos', FiSettings]]
+  const tabs = desktop ? [...base, ['stats', 'Estadísticas', FiBarChart2]] : base
+  useEffect(() => { if (!desktop && tab === 'stats') setTab('orders') }, [desktop, tab])
   return (
-    <Shell profile={profile} tabs={tabs} tab={tab} setTab={setTab}>
+    <Shell profile={profile} tabs={tabs} tab={tab} setTab={setTab} wide={tab === 'stats' && desktop}>
       {tab === 'orders' && <>{!selBatch && <Dashboard orders={orders} />}<HomeLotes orders={orders} batches={batches} onDelete={del} onChange={load} sel={selBatch} setSel={setSelBatch} /></>}
       {tab === 'team' && <Employees orders={orders} batches={batches} reload={load} />}
       {tab === 'batches' && <Batches orders={orders} reload={load} />}
       {tab === 'pays' && <Payments userId={profile.id} admin />}
+      {tab === 'stats' && desktop && <Statistics orders={orders} />}
       {tab === 'cfg' && (
         <>
         <div className="card space-y-3 text-center">
