@@ -1,7 +1,8 @@
-import { useEffect, useState, useCallback, useRef } from 'react'
+import { useEffect, useState, useCallback, useRef, createContext, useContext } from 'react'
+import { ClipLoader, PuffLoader } from 'react-spinners'
 import Chart from 'chart.js/auto'
 import Swal from 'sweetalert2'
-import { FiTrash2, FiLogOut, FiPackage, FiUsers, FiCreditCard, FiPause, FiPlay, FiCheckCircle, FiChevronLeft, FiPlus, FiUserPlus, FiSave, FiMail, FiPhone, FiClock, FiSettings, FiAward, FiCalendar, FiEdit2, FiShoppingBag, FiLayers, FiList, FiUser, FiCopy, FiTruck, FiBarChart2 } from 'react-icons/fi'
+import { FiTrash2, FiLogOut, FiPackage, FiUsers, FiCreditCard, FiPause, FiPlay, FiCheckCircle, FiChevronLeft, FiPlus, FiUserPlus, FiSave, FiMail, FiPhone, FiClock, FiSettings, FiAward, FiCalendar, FiEdit2, FiShoppingBag, FiLayers, FiList, FiUser, FiCopy, FiTruck, FiBarChart2, FiEye, FiEyeOff, FiMapPin, FiTrendingUp } from 'react-icons/fi'
 import { supabase, tempClient } from './supabase'
 
 const PINK = '#db2777'
@@ -18,6 +19,11 @@ const totals = (list) => {
 
 const fecha = (d) => new Date(d).toLocaleDateString('es', { day: '2-digit', month: 'short', year: 'numeric' })
 const money = (n) => '$' + Number(n || 0).toFixed(2)
+const moneyRaw = money
+const HideCtx = createContext(false)
+const useMoney = () => (useContext(HideCtx) ? () => '$ ••••' : moneyRaw)
+const Spinner = ({ size = 40 }) => <div className="flex justify-center py-10"><ClipLoader color={PINK} size={size} /></div>
+const TICKET = 12, GAIN = 4, PAY = 2
 
 function useSettings() {
   const [open, setOpen] = useState(true)
@@ -34,6 +40,7 @@ function Logo() {
 }
 
 function Stats({ t }) {
+  const money = useMoney()
   const items = [['Total', t.total, 'text-rose-950'], ['Pagado', t.paid, 'text-green-600'], ['Pendiente', t.pending, 'text-amber-600']]
   return (
     <div className="grid grid-cols-3 gap-2 text-center">
@@ -65,13 +72,13 @@ function Login() {
         <input className="inp" type="email" placeholder="Correo" value={email} onChange={(e) => setEmail(e.target.value)} required />
         <input className="inp" type="password" placeholder="Contraseña" value={password} onChange={(e) => setPassword(e.target.value)} required />
         {err && <p className="text-sm font-semibold text-red-600">{err}</p>}
-        <button className="btn w-full" disabled={busy}>{busy ? 'Entrando…' : 'Entrar'}</button>
+        <button className="btn w-full" disabled={busy}>{busy ? <ClipLoader color="#fff" size={18} /> : 'Entrar'}</button>
       </form>
     </div>
   )
 }
 
-function Shell({ profile, tabs, tab, setTab, onProfile, wide, children }) {
+function Shell({ profile, tabs, tab, setTab, onProfile, wide, loading, children }) {
   return (
     <div className={`mx-auto min-h-screen pb-24 ${wide ? 'max-w-6xl' : 'max-w-3xl'}`}>
       <header className="sticky top-0 z-10 flex items-center justify-between border-b border-pink-100 bg-pink-50/95 px-4 py-3 backdrop-blur">
@@ -84,7 +91,7 @@ function Shell({ profile, tabs, tab, setTab, onProfile, wide, children }) {
           <button className="btn-soft" onClick={() => supabase.auth.signOut()}><FiLogOut className="mr-1 inline" />Salir</button>
         </div>
       </header>
-      <main className="space-y-4 p-4">{children}</main>
+      <main className="space-y-4 p-4">{loading ? <Spinner /> : children}</main>
       <nav className="fixed inset-x-0 bottom-0 border-t border-pink-100 bg-white">
         <div className={`mx-auto flex ${wide ? 'max-w-6xl' : 'max-w-3xl'}`}>
           {tabs.map(([k, label, Icon]) => (
@@ -143,6 +150,7 @@ function OrderForm({ userId, batches, onDone }) {
 }
 
 function OrderList({ orders, showEmployee, onDelete, onChange, editable = false, batches = [], canDelete = true, lockPaused = false }) {
+  const money = useMoney()
   const toggleDelivered = async (o) => {
     const { error } = await supabase.from('orders').update({ delivered: !o.delivered, delivered_at: o.delivered ? null : new Date().toISOString() }).eq('id', o.id)
     if (error) return errorBox('No se pudo actualizar', error.message)
@@ -176,7 +184,7 @@ function OrderList({ orders, showEmployee, onDelete, onChange, editable = false,
             <div>
               <p className="font-bold">{o.name}</p>
               <p className="text-sm text-rose-800/70">Talla {o.size} · {o.color}</p>
-              {o.employee_name && <p className="text-sm text-rose-800/70">cliente: {o.employee_name}</p>}
+              {o.employee_name && <p className="text-sm text-rose-800/70">Cliente: {o.employee_name}</p>}
               <p className="text-xs text-rose-800/60"><FiCalendar className="mr-1 inline" />{fecha(o.created_at)}</p>
               {o.delivered && o.delivered_at && <p className="text-xs font-bold text-sky-700"><FiTruck className="mr-1 inline" />Entregado el {fecha(o.delivered_at)}</p>}
               {o.batches?.name && <p className="text-xs font-bold text-pink-600"><FiLayers className="mr-1 inline" />{o.batches.name}</p>}
@@ -223,10 +231,11 @@ function Payments({ userId, admin }) {
   const [pays, setPays] = useState([])
   const [f, setF] = useState({ order_id: '', amount: '', reference: '' })
   const [cat, setCat] = useState('no')
+  const [ready, setReady] = useState(false)
   const load = useCallback(async () => {
     const o = await supabase.from('orders').select('*').order('created_at', { ascending: false })
-    const p = await supabase.from('payments').select('*, orders(name), profiles(name)').order('created_at', { ascending: false })
-    setOrders(o.data || []); setPays(p.data || [])
+    const p = await supabase.from('payments').select('*, orders(name, batches(name)), profiles(name)').order('created_at', { ascending: false })
+    setOrders(o.data || []); setPays(p.data || []); setReady(true)
   }, [])
   useEffect(() => { load() }, [load])
   const mine = orders.filter((o) => !o.paid && o.employee_id === userId)
@@ -299,7 +308,7 @@ function Payments({ userId, admin }) {
           <button key={k} onClick={() => setCat(k)} className={`flex items-center justify-center gap-1 rounded-lg py-2 text-sm font-bold ${cat === k ? 'bg-white text-pink-600 shadow-sm' : 'text-rose-900/60'}`}><Icon />{l}</button>
         ))}
       </div>
-      {!shown.length && <p className="py-6 text-center text-rose-800/60">No hay pagos en esta categoría.</p>}
+      {!ready ? <Spinner size={28} /> : !shown.length && <p className="py-6 text-center text-rose-800/60">No hay pagos en esta categoría.</p>}
       {shown.map((p) => (
         <div key={p.id} className="card space-y-2 text-sm">
           <div className="flex justify-between">
@@ -307,6 +316,7 @@ function Payments({ userId, admin }) {
               <p className="font-bold">{p.orders?.name}</p>
               <p className="text-rose-800/70">Ref. {p.reference}{admin && ` · ${p.profiles?.name}`}</p>
               <p className="text-xs text-rose-800/60">{fecha(p.created_at)}</p>
+              {p.orders?.batches?.name && <p className="text-xs font-bold text-pink-600"><FiLayers className="mr-1 inline" />{p.orders.batches.name}</p>}
             </div>
             <b>{money(p.amount)}</b>
           </div>
@@ -338,6 +348,7 @@ function useEvents() {
 }
 
 function Dashboard({ orders }) {
+  const money = useMoney()
   const t = totals(orders)
   const pct = t.total ? Math.round((t.paid / t.total) * 100) : 0
   return (
@@ -375,7 +386,7 @@ function Ranking({ ev, myId }) {
   return (
     <div className="card space-y-2">
       <h2 className="flex items-center gap-2 font-display text-lg font-bold"><FiAward className="text-pink-600" />Top 10 · {ev ? ev.title : 'Ventas generales'}</h2>
-      {rows === null && <p className="text-sm text-rose-800/60">Cargando…</p>}
+      {rows === null && <Spinner size={28} />}
       {rows?.length === 0 && <p className="text-sm text-rose-800/60">Sin vendedoras todavía.</p>}
       {rows?.map((r, i) => (
         <div key={r.employee_id} className={`flex items-center gap-3 rounded-xl p-2 ${i === 0 && r.total > 0 ? 'bg-pink-50 ring-1 ring-pink-300' : ''}`}>
@@ -493,12 +504,13 @@ function Employee({ profile, onRefresh }) {
   const [open, reloadSettings] = useSettings()
   const [batches, setBatches] = useState([])
   const [canOrder, setCanOrder] = useState(true)
+  const [loaded, setLoaded] = useState(false)
   const [selBatch, setSelBatch] = useState(null)
   const load = useCallback(async () => {
     const { data } = await supabase.from('orders').select('*, batches(name, paused), payments(*)').eq('employee_id', profile.id).order('created_at', { ascending: false })
     const b = await supabase.from('batches').select('*').order('created_at', { ascending: false })
     const me = await supabase.from('profiles').select('can_order').eq('id', profile.id).single()
-    setOrders(data || []); setBatches(b.data || []); setCanOrder(me.data?.can_order !== false); reloadSettings()
+    setOrders(data || []); setBatches(b.data || []); setCanOrder(me.data?.can_order !== false); reloadSettings(); setLoaded(true)
   }, [profile.id, reloadSettings])
   useEffect(() => { load() }, [load, tab])
   const active = batches.filter((b) => !b.paused)
@@ -511,7 +523,7 @@ function Employee({ profile, onRefresh }) {
     load()
   }
   return (
-    <Shell profile={profile} tabs={[['orders', 'Pedidos', FiPackage], ['pays', 'Pagos', FiCreditCard], ['events', 'Eventos', FiAward]]} tab={tab} setTab={setTab} onProfile={editProfile}>
+    <Shell profile={profile} tabs={[['orders', 'Pedidos', FiPackage], ['pays', 'Pagos', FiCreditCard], ['events', 'Eventos', FiAward]]} tab={tab} setTab={setTab} onProfile={editProfile} loading={!loaded}>
       {tab === 'orders' ? (
         <>
           {selBatch ? null : !block ? <OrderForm userId={profile.id} batches={active} onDone={load} /> : (
@@ -529,7 +541,7 @@ function Employee({ profile, onRefresh }) {
 function Employees({ orders, batches, reload }) {
   const [list, setList] = useState([])
   const [sel, setSel] = useState(null)
-  const [f, setF] = useState({ name: '', email: '', phone: '', password: '' })
+  const [f, setF] = useState({ name: '', email: '', phone: '', address: '', password: '' })
   const load = useCallback(async () => {
     const { data } = await supabase.from('profiles').select('*').eq('role', 'employee').order('name')
     setList(data || [])
@@ -540,15 +552,33 @@ function Employees({ orders, batches, reload }) {
     e.preventDefault()
     const { data, error } = await tempClient().auth.signUp({ email: f.email, password: f.password })
     if (error || !data.user) return errorBox('No se pudo crear el usuario', error?.message)
-    const { error: e2 } = await supabase.from('profiles').insert({ id: data.user.id, name: f.name, email: f.email, phone: f.phone, role: 'employee' })
+    const { error: e2 } = await supabase.from('profiles').insert({ id: data.user.id, name: f.name, email: f.email, phone: f.phone, address: f.address.trim(), role: 'employee' })
     if (e2) return errorBox('Falló el perfil', e2.message)
-    setF({ name: '', email: '', phone: '', password: '' }); aviso('success', 'Empleada registrada'); load()
+    setF({ name: '', email: '', phone: '', address: '', password: '' }); aviso('success', 'Empleada registrada'); load()
   }
   const remove = async (p) => {
     if (!(await confirmar(`Se eliminará a ${p.name} y todos sus pedidos.`, 'Sí, eliminar'))) return
     const { error } = await supabase.rpc('delete_employee', { uid: p.id })
     if (error) return errorBox('No se pudo eliminar', error.message)
     setSel(null); aviso('success', 'Empleada eliminada'); load(); reload()
+  }
+  const editSeller = async (p) => {
+    const r = await Swal.fire({
+      title: 'Editar vendedora', showCancelButton: true, confirmButtonColor: PINK, confirmButtonText: 'Guardar', cancelButtonText: 'Cancelar',
+      html: `<input id="es-name" class="swal2-input" placeholder="Nombre" value="${esc(p.name)}"><input id="es-phone" class="swal2-input" placeholder="Teléfono" value="${esc(p.phone)}"><input id="es-addr" class="swal2-input" placeholder="Dirección" value="${esc(p.address)}"><input id="es-pass" class="swal2-input" type="password" placeholder="Nueva contraseña (opcional)">`,
+      preConfirm: () => ({ name: document.getElementById('es-name').value.trim(), phone: document.getElementById('es-phone').value.trim(), address: document.getElementById('es-addr').value.trim(), password: document.getElementById('es-pass').value }),
+    })
+    if (!r.isConfirmed) return
+    const { password, ...data } = r.value
+    if (!data.name) return errorBox('Falta el nombre', 'Escribe el nombre de la vendedora.')
+    if (password && password.length < 6) return errorBox('Contraseña muy corta', 'Debe tener mínimo 6 caracteres.')
+    const { error } = await supabase.from('profiles').update(data).eq('id', p.id)
+    if (error) return errorBox('No se pudo editar', error.message)
+    if (password) {
+      const { error: e2 } = await supabase.rpc('admin_set_password', { uid: p.id, new_password: password })
+      if (e2) return errorBox('Se guardaron los datos, pero no la contraseña', e2.message)
+    }
+    aviso('success', password ? 'Vendedora y contraseña actualizadas' : 'Vendedora actualizada'); load()
   }
   const delOrder = async (id) => { await supabase.from('orders').delete().eq('id', id); reload() }
 
@@ -562,8 +592,12 @@ function Employees({ orders, batches, reload }) {
           <h2 className="font-display text-xl font-bold">{p.name}</h2>
           <p className="flex items-center gap-2 text-sm"><FiMail />{p.email}</p>
           <p className="flex items-center gap-2 text-sm"><FiPhone />{p.phone || 'Sin teléfono'}</p>
+          <p className="flex items-center gap-2 text-sm"><FiMapPin />{p.address || 'Sin dirección'}</p>
           <Stats t={totals(mine)} />
-          <button className="btn-soft" onClick={() => remove(p)}><FiTrash2 className="mr-1 inline" />Eliminar empleada</button>
+          <div className="flex gap-2">
+            <button className="btn-soft" onClick={() => editSeller(p)}><FiEdit2 className="mr-1 inline" />Editar vendedora</button>
+            <button className="btn-soft" onClick={() => remove(p)}><FiTrash2 className="mr-1 inline" />Eliminar</button>
+          </div>
         </div>
         <OrderList orders={mine} onDelete={delOrder} onChange={reload} editable batches={batches} />
       </>
@@ -576,6 +610,7 @@ function Employees({ orders, batches, reload }) {
         <input className="inp" placeholder="Nombre" value={f.name} onChange={set('name')} required />
         <input className="inp" type="email" placeholder="Correo" value={f.email} onChange={set('email')} required />
         <input className="inp" type="tel" placeholder="Teléfono" value={f.phone} onChange={set('phone')} />
+        <input className="inp" placeholder="Dirección" value={f.address} onChange={set('address')} />
         <input className="inp" type="text" minLength={6} placeholder="Contraseña (mín. 6)" value={f.password} onChange={set('password')} required />
         <button className="btn w-full"><FiUserPlus className="mr-1 inline" />Registrar</button>
       </form>
@@ -600,6 +635,7 @@ function Batches({ orders, reload }) {
   const [batches, setBatches] = useState([])
   const [team, setTeam] = useState([])
   const [name, setName] = useState('')
+  const [date, setDate] = useState('')
   const load = useCallback(async () => {
     const b = await supabase.from('batches').select('*').order('created_at', { ascending: false })
     const t = await supabase.from('profiles').select('id, name, can_order').eq('role', 'employee').order('name')
@@ -608,9 +644,9 @@ function Batches({ orders, reload }) {
   useEffect(() => { load() }, [load])
   const create = async (e) => {
     e.preventDefault()
-    const { error } = await supabase.from('batches').insert({ name: name.trim() })
+    const { error } = await supabase.from('batches').insert({ name: name.trim(), delivery_date: date || null })
     if (error) return errorBox('No se pudo crear el lote', error.message)
-    setName(''); aviso('success', 'Lote creado'); load()
+    setName(''); setDate(''); aviso('success', 'Lote creado'); load()
   }
   const toggleBatch = async (b) => {
     const text = b.paused ? 'Las vendedoras podrán subir pedidos a este lote.' : 'Las vendedoras no podrán subir ni eliminar pedidos de este lote.'
@@ -627,6 +663,18 @@ function Batches({ orders, reload }) {
     if (error) return errorBox('No se pudo eliminar el lote', error.message)
     aviso('success', 'Lote eliminado'); load(); reload()
   }
+  const editBatch = async (b) => {
+    const r = await Swal.fire({
+      title: 'Editar lote', showCancelButton: true, confirmButtonColor: PINK, confirmButtonText: 'Guardar', cancelButtonText: 'Cancelar',
+      html: `<input id="eb-name" class="swal2-input" placeholder="Nombre" value="${esc(b.name)}"><label style="font-size:13px">Fecha de entrega estimada</label><input id="eb-date" class="swal2-input" type="date" value="${b.delivery_date || ''}">`,
+      preConfirm: () => ({ name: document.getElementById('eb-name').value.trim(), delivery_date: document.getElementById('eb-date').value || null }),
+    })
+    if (!r.isConfirmed) return
+    if (!r.value.name) return errorBox('Falta el nombre', 'Escribe el nombre del lote.')
+    const { error } = await supabase.from('batches').update(r.value).eq('id', b.id)
+    if (error) return errorBox('No se pudo editar', error.message)
+    aviso('success', 'Lote actualizado'); load(); reload()
+  }
   const toggleSeller = async (p) => {
     const text = p.can_order ? `${p.name} no podrá subir pedidos nuevos.` : `${p.name} podrá subir pedidos de nuevo.`
     if (!(await confirmar(text, p.can_order ? 'Sí, pausar' : 'Sí, reanudar'))) return
@@ -638,6 +686,8 @@ function Batches({ orders, reload }) {
       <form onSubmit={create} className="card space-y-3">
         <h2 className="flex items-center gap-2 font-display text-lg font-bold"><FiLayers className="text-pink-600" />Nuevo lote</h2>
         <input className="inp" placeholder="Nombre del lote (ej. Lote 4)" value={name} onChange={(e) => setName(e.target.value)} required />
+        <label className="block text-xs font-semibold text-rose-800/70">Fecha de entrega estimada
+          <input className="inp mt-1" type="date" value={date} onChange={(e) => setDate(e.target.value)} /></label>
         <button className="btn w-full"><FiPlus className="mr-1 inline" />Crear lote</button>
       </form>
       <h2 className="font-display text-lg font-bold">Lotes</h2>
@@ -651,10 +701,12 @@ function Batches({ orders, reload }) {
               <span className={`rounded-full px-3 py-1 text-xs font-bold ${b.paused ? 'bg-amber-100 text-amber-700' : 'bg-green-100 text-green-700'}`}>{b.paused ? 'Pausado' : 'Activo'}</span>
             </div>
             <p className="text-sm text-rose-800/80"><b>{t.count}</b> pedidos · Total <b>{money(t.total)}</b></p>
+            {b.delivery_date && <p className="flex items-center gap-1 text-sm font-semibold text-pink-700"><FiCalendar />Entrega estimada: {fecha(b.delivery_date + 'T12:00')}</p>}
             <div className="flex gap-2">
               <button className="btn-soft" onClick={() => toggleBatch(b)}>
                 {b.paused ? <FiPlay className="mr-1 inline" /> : <FiPause className="mr-1 inline" />}{b.paused ? 'Reanudar lote' : 'Pausar lote'}
               </button>
+              <button className="btn-soft" aria-label="Editar lote" onClick={() => editBatch(b)}><FiEdit2 size={16} /></button>
               <button className="btn-soft" aria-label="Eliminar lote" onClick={() => delBatch(b, t.count)}><FiTrash2 size={16} /></button>
             </div>
           </div>
@@ -677,6 +729,7 @@ function Batches({ orders, reload }) {
 }
 
 function HomeLotes({ orders, batches, onDelete, onChange, sel, setSel, admin = true, canDelete = true, lockPaused = false }) {
+  const money = useMoney()
   const b = batches.find((x) => x.id === sel)
   if (b) {
     const list = orders.filter((o) => o.batch_id === b.id)
@@ -695,6 +748,7 @@ function HomeLotes({ orders, batches, onDelete, onChange, sel, setSel, admin = t
         <button className="btn-soft" onClick={() => setSel(null)}><FiChevronLeft className="mr-1 inline" />Volver</button>
         <div className="card space-y-3">
           <h2 className="font-display text-xl font-bold">{b.name}</h2>
+          {b.delivery_date && <p className="flex items-center gap-1 text-sm font-semibold text-pink-700"><FiCalendar />Entrega estimada: {fecha(b.delivery_date + 'T12:00')}</p>}
           <Stats t={totals(list)} />
         </div>
         {admin && <div className="card space-y-2">
@@ -728,6 +782,7 @@ function HomeLotes({ orders, batches, onDelete, onChange, sel, setSel, admin = t
               <span className="rounded-full bg-pink-100 px-3 py-1 text-sm font-bold text-pink-700">{t.count} pedidos</span>
             </div>
             <Stats t={t} />
+            {x.delivery_date && <p className="flex items-center gap-1 text-sm font-semibold text-pink-700"><FiCalendar />Entrega estimada: {fecha(x.delivery_date + 'T12:00')}</p>}
             <p className="text-xs font-semibold text-rose-800/70"><FiTruck className="mr-1 inline" />{t.delivered} entregados · {t.count - t.delivered} sin entregar</p>
           </button>
         )
@@ -792,6 +847,11 @@ function Statistics({ orders }) {
   })
   const top = Object.values(prod).sort((a, b) => b.qty - a.qty || b.total - a.total).slice(0, 10)
 
+  const gain = t.total * (GAIN / TICKET), pay = t.total * (PAY / TICKET)
+  const profit = [
+    ['Mis ganancias estimadas', gain, FiTrendingUp, 'text-green-600'],
+    ['Pago estimado a vendedoras', pay, FiUsers, 'text-amber-600'],
+  ]
   const periods = [['day', 'Día', 'Últimos 30 días'], ['week', 'Semana', 'Últimas 12 semanas'], ['month', 'Mes', 'Últimos 12 meses']]
   return (
     <>
@@ -812,6 +872,16 @@ function Statistics({ orders }) {
           </div>
         ))}
       </div>
+      <div className="grid grid-cols-2 gap-4">
+        {profit.map(([l, v, Icon, c]) => (
+          <div key={l} className="card border-pink-200 bg-pink-50">
+            <p className="flex items-center gap-1 text-sm font-semibold text-rose-800/70"><Icon />{l}</p>
+            <p className={`text-3xl font-bold ${c}`}>{money(v)}</p>
+            <p className="text-xs text-rose-800/60">≈ {money(t.count ? v / t.count : 0)} por pedido</p>
+          </div>
+        ))}
+      </div>
+      <p className="text-xs text-rose-800/60">Estimación: por cada ${TICKET} de ticket promedio, ${GAIN} son tus ganancias y ${PAY} es lo que le pagarías a las vendedoras. Se calcula sobre el total vendido del período.</p>
       <div className="card">
         <h3 className="mb-2 font-display text-lg font-bold">Ventas por {g === 'day' ? 'día' : g === 'week' ? 'semana' : 'mes'}</h3>
         <ChartCanvas type="bar" data={{
@@ -853,12 +923,15 @@ function Admin({ profile }) {
   const [batches, setBatches] = useState([])
   const [selBatch, setSelBatch] = useState(null)
   const desktop = useDesktop()
+  const [loaded, setLoaded] = useState(false)
+  const [hide, setHide] = useState(() => { try { return localStorage.getItem('mar-hide') === '1' } catch { return false } })
+  const toggleHide = () => { setHide(!hide); try { localStorage.setItem('mar-hide', hide ? '0' : '1') } catch {} }
   const [orders, setOrders] = useState([])
   const [open, reloadSettings] = useSettings()
   const load = useCallback(async () => {
     const { data } = await supabase.from('orders').select('*, profiles(name), batches(name, paused), payments(*)').order('created_at', { ascending: false })
     const b = await supabase.from('batches').select('*').order('created_at', { ascending: false })
-    setOrders(data || []); setBatches(b.data || [])
+    setOrders(data || []); setBatches(b.data || []); setLoaded(true)
   }, [])
   useEffect(() => { load() }, [load, tab])
   const del = async (id) => { await supabase.from('orders').delete().eq('id', id); load() }
@@ -871,8 +944,14 @@ function Admin({ profile }) {
   const tabs = desktop ? [...base, ['stats', 'Estadísticas', FiBarChart2]] : base
   useEffect(() => { if (!desktop && tab === 'stats') setTab('orders') }, [desktop, tab])
   return (
-    <Shell profile={profile} tabs={tabs} tab={tab} setTab={setTab} wide={tab === 'stats' && desktop}>
-      {tab === 'orders' && <>{!selBatch && <Dashboard orders={orders} />}<HomeLotes orders={orders} batches={batches} onDelete={del} onChange={load} sel={selBatch} setSel={setSelBatch} /></>}
+    <Shell profile={profile} tabs={tabs} tab={tab} setTab={setTab} wide={tab === 'stats' && desktop} loading={!loaded}>
+      {tab === 'orders' && <HideCtx.Provider value={hide}>
+          <div className="flex justify-end">
+            <button className="btn-soft" onClick={toggleHide}>{hide ? <FiEye className="mr-1 inline" /> : <FiEyeOff className="mr-1 inline" />}{hide ? 'Mostrar dinero' : 'Ocultar dinero'}</button>
+          </div>
+          {!selBatch && <Dashboard orders={orders} />}
+          <HomeLotes orders={orders} batches={batches} onDelete={del} onChange={load} sel={selBatch} setSel={setSelBatch} />
+        </HideCtx.Provider>}
       {tab === 'team' && <Employees orders={orders} batches={batches} reload={load} />}
       {tab === 'batches' && <Batches orders={orders} reload={load} />}
       {tab === 'pays' && <Payments userId={profile.id} admin />}
@@ -909,7 +988,7 @@ export default function App() {
     supabase.from('profiles').select('*').eq('id', session.user.id).single().then(({ data }) => setProfile(data || false))
   }, [session, tick])
 
-  if (session === undefined || (session && profile === undefined)) return <p className="p-10 text-center text-pink-600">Cargando…</p>
+  if (session === undefined || (session && profile === undefined)) return <div className="flex min-h-screen items-center justify-center"><PuffLoader color={PINK} size={70} /></div>
   if (!session) return <Login />
   if (!profile) return (
     <div className="p-10 text-center">
