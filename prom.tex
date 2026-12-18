@@ -1,0 +1,82 @@
+Tengo la siguiente app web. la cual consiste en vender ropa mediante vendedores. Pero quiero escalar de tener a 10 vendedores a 100. Pero me encuentro con la siguiente problemática es por lotes ejemplo lote 1 ellos se encargan de publicar hacen el pedido y yo le envio las prendas a cada vendedor y el se encarga de repartir y cobrar. El problema es que si me quiero expandir a diferentes estados de venezuela van a ver personas que no conozco y hay mucho riesgo. Entonces quiero cambiar un poco el modelo de negocio al siguiente:
+
+Tiendas MAR tendra su app web que luego escalaremos a app android. Ya no sera por lotes si no venta directa e envio. En la app web abran 4 rangos. Admin, Mod, vendedor y delivery. En la parte de admin puede registrar vendedores y deliverys. cada uno cuenta con un perfil.  Tendra las siguientes pestañas un.
+
+Pestaña home donde muestre estadísticas y otras cosas que crees que deberian de ir que pueda fintrar las estadisticas por fecha.
+
+Pestaña registrar trabajador. 
+
+Pestaña inventario donde puede ver y subir nueva ropa editar eliminar. 
+
+Pestaña encargos donde se veran los encargos de cada vendedor y al dar click muestre una lista mas detallada de cada encargo y al darle click al encargo tambien acceder a los detalles de ese encargos total de pago pago pendiente noombre de cliente y si el vendedor subio un pago relacionado a ese encargo el admin pueda verificar el pago con el numero de referncia del pago, una ves verificado ese pedido pasa a la parte de despacho. 
+
+pestaña de Verificacion de pago un apartado donde salga los pagos subidos por los vendedores donde muestre nombre de prenda fecha nombre de vendedor cliente monto y datos relevantes. una vez verificado el pago vaya a la parte de lotes de entrega y se acomulen automaticamente por ciudad/pueblo
+
+Pestaña despacho donde se adjunten los pedidos por ciudad se establecera que dias son de despacho (El admin puede editar que dia son de despacho) que salga pendiente si un delivery no ha tomado el encargo y si lo tomo que salga en curso puedes mostrarlos en 3 filtros Pendiente, En curso, Finalizado los despachos de finalizado al completar 20 dias se eliminen autimaticamente desde la base datos. 
+
+Pestaña Pago a empleados los pagos se haran cada 15 dias o 30 en esta parte muestrame cuanto lleva de comisiones cada vendedor o Delivery Tambien con filtro pendiente, pagado el admin se mete en ese pago del emplado donde muestre los detalles como sus datos bancarios al realizar el pago agrega el numero de referencia y marca como pagado e igual los pagos completado se eliminan en 30 dias automaticamente 
+
+Pestaña Lotes de entrega en este apartado el admin/mod ve el lote y arma las bolsas entrega una vez realizado el embalaje puede marca listo para entregar se le agregara un id a ese lote y le aparecerá disponible al delivery
+
+pestaña de configuracion donde podra agregar eventos como la app web anterior y otras cosas que creas necesarias para el admin
+
+Para registrar un trabajador seran los siguientes datos:
+Opcion para saber si es vendedor o delivery
+Nombre completo
+Cedula
+Direccion 
+Numero de telefono
+y tambien una parte para poder subir foto de la cedula y rif.
+(El admin puede elminar o editar estos datos. Tambien puede pausar operaciones a cada empleado)
+
+Para agregar una prenda seran los siguientes campos
+Nombre de prenda
+Parte para cargar minimo dos fotos.
+Colores disponibles pueda Selecionar cada color y numero de stock disponible de cada color
+Tambien la talla por color un campo para escribir
+Numero de piezas (ejemplo 1 o 3 piezas)
+Categoria (Hombre, niño, mujer o niña casillas para marcar)
+precio de compra 
+comision al vendedor (mostrar un precio final)
+Si la prenda se agoto el stock salir una etiqueta roja de agotado y el admin o mod puede agregar mas stock si pasan mas de 30 dias sin agregar mas stock eliminarlo de la base de datos.
+
+Para los mods tenga la opcion de agregar prendas al inventario. 
+
+Pestaña Lotes de entrega en este apartado el admin/mod ve el lote y arma las bolsas entrega una vez realizado el embalaje puede marca listo para entregar se le agregara un id a ese lote y le aparecerá disponible al delivery
+
+Los vendedores contaran con lo siguiente:
+
+Home muestra cuentas ventas ha realizado los ultimos 30 dias cuanto lleva de comision pendiente y datos relevante
+
+Catalogo Muestra el catalogo disponible puede filtrar por ropa mujer, hombre, niño o niña, tambien un buscador para buscar por nombre, al dar click a una prenda mostrar los datos de esa prenda tenga un boton de vender al darle click pase a una parte donde tiene que agregar nombre del cliente, numero telefonico, estado, ciudad/pueblo, direccion exacta luedo de dar click en confirmar pase a ventas donde se debe agregar el pago de esa prenda. Al dar a vender se quita del stock para evitar que los vendedores vendan la misma prenda.
+
+Ventas  aqui estaran las ventas de ese vendedor donde muestre pendientes, pagados, entregados. Solo el delivery puede editar el estado de entregado. una vez verificado el pago por parte del admin las comisiones de esa prenda pasan a sumar el saldo del vendedor
+
+Eventos donde se manejara igual que la app web anterior
+
+Los deliverys contaran con lo siguiente 
+
+Home donde muestre sus estadisticas de los ultimos 30 dsias cuantos pedidos ha realizado pago pendientes y mas datos que creas necesarios
+
+Despachos donde aparescan todos las entregas que estan disponibles para entregar donde se acomulen por ciudad/pueblo datos como cuantas prendas a entregar por esa zona y pago estimado por entregar ese lote fecha de entrega el dia que ponga el admin cada lote de despacho tiene un id que lo crea el admin cuando marco disponible para entregar el lote. el delivery puede darle a hacer entrega e ira a Mis entregas del delivery
+
+En mis entregas saldran por filtro pendiente o entregado. cuando el delivery le da click a un lote de pendiente aparece todos los datos de los cliente para el contacto y direccion de entrega puede ir check una entrega por una al completar todas las entregas del lote pasara automaticamente a entregado. se sumara las comisiones de ese lote a su saldo.
+
+La aplicacion web crecerá asi que quiero que hagas las bases bien con componentes reutilizables y buena seguirdad. en el inicio de session agrega una casilla de recordarme.
+
+El proyecto se hara con las siguientes tecnologias:
+
+javascript
+react (
+    tanstack react-query para las peticiones
+    zustand para manejar el estado global 
+    react hook form y zod para los formularios
+   sweetalert2 para las alertas
+   react-chartjs-2 para las estadisticas
+   react-spinners para agergar spinners en las pantallas de carga
+   react-icons para los iconos
+)
+tailwind
+supabase
+
+Crea una buen estructura y completa los campos en blancos de mi flujo y mejora el flujo 

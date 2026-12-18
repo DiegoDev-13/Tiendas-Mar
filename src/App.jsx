@@ -110,13 +110,20 @@ function OrderForm({ userId, batches, onDone }) {
   const empty = { batch_id: '', employee_name: '', name: '', size: '', color: '', price: '', deposit: '', reference: '' }
   const [f, setF] = useState(empty)
   const set = (k) => (e) => setF({ ...f, [k]: e.target.value })
+  const saving = useRef(false)
+  const [busy, setBusy] = useState(false)
   const submit = async (e) => {
     e.preventDefault()
+    if (saving.current) return
+    saving.current = true; setBusy(true)
+    try { await save() } finally { saving.current = false; setBusy(false) }
+  }
+  const save = async () => {
     const batch = f.batch_id || batches[0]?.id
     const price = Number(f.price), deposit = Number(f.deposit || 0)
     if (deposit > price) return errorBox('Abono inválido', 'El abonado no puede ser mayor al precio.')
     const { data: order, error } = await supabase.from('orders').insert({
-      employee_id: userId, batch_id: batch, employee_name: f.employee_name.trim(), name: f.name, size: f.size, color: f.color, price, deposit, paid: deposit >= price,
+      employee_id: userId, batch_id: batch, employee_name: f.employee_name.trim(), name: f.name, size: f.size, color: f.color, price, deposit: 0, paid: false,
     }).select().single()
     if (error) return errorBox('No se pudo guardar', 'Puede que los encargos estén pausados.')
     if (deposit > 0) {
@@ -144,8 +151,73 @@ function OrderForm({ userId, batches, onDone }) {
       {Number(f.deposit) > 0 && (
         <input className="inp" placeholder="Número de referencia del abono" value={f.reference} onChange={set('reference')} required />
       )}
-      <button className="btn w-full"><FiPlus className="mr-1 inline" />Guardar pedido</button>
+      <button className="btn w-full" disabled={busy}>{busy ? <ClipLoader color="#fff" size={18} /> : <><FiPlus className="mr-1 inline" />Guardar pedido</>}</button>
     </form>
+  )
+}
+
+function AdminOrderCard({ o, showEmployee, onToggle, onEdit, onDelete }) {
+  const money = useMoney()
+  const price = Number(o.price), deposit = Number(o.deposit)
+  const pct = price ? Math.min(100, Math.round((deposit / price) * 100)) : 100
+  const pays = [...(o.payments || [])].sort((a, b) => a.created_at.localeCompare(b.created_at))
+  const info = [
+    [FiUser, 'Cliente', o.employee_name],
+    showEmployee && [FiUsers, 'Vendedora', o.profiles?.name],
+    [FiCalendar, 'Creado', fecha(o.created_at)],
+    o.delivered && o.delivered_at && [FiTruck, 'Entregado el', fecha(o.delivered_at)],
+  ].filter((x) => x && x[2])
+  return (
+    <div className={`overflow-hidden rounded-2xl border bg-white shadow-sm ${o.delivered ? 'border-sky-200' : 'border-pink-100'}`}>
+      <div className="flex items-start justify-between gap-3 p-4 pb-2">
+        <div>
+          <p className="text-lg font-bold leading-tight">{o.name}</p>
+          <div className="mt-2 flex flex-wrap gap-1.5 text-xs font-bold">
+            <span className="rounded-full bg-pink-100 px-2.5 py-1 text-pink-700">Talla {o.size}</span>
+            <span className="rounded-full bg-pink-100 px-2.5 py-1 text-pink-700">{o.color}</span>
+            {o.batches?.name && <span className="rounded-full bg-rose-50 px-2.5 py-1 text-rose-700"><FiLayers className="mr-1 inline" />{o.batches.name}</span>}
+          </div>
+        </div>
+        <p className="text-xl font-bold text-pink-600">{money(o.price)}</p>
+      </div>
+      <div className="flex flex-wrap gap-2 px-4 pt-1 text-xs font-bold">
+        <span className={`rounded-full px-3 py-1 ${o.paid ? 'bg-green-100 text-green-700' : 'bg-amber-100 text-amber-700'}`}>{o.paid ? '✓ Pagado' : 'No pagado'}</span>
+        <span className={`rounded-full px-3 py-1 ${o.delivered ? 'bg-sky-100 text-sky-700' : 'bg-rose-100 text-rose-700'}`}>{o.delivered ? '✓ Entregado' : 'No entregado'}</span>
+      </div>
+      <div className="mx-4 mt-3 grid grid-cols-2 gap-3 rounded-xl bg-pink-50/70 p-3">
+        {info.map(([Icon, label, value]) => (
+          <div key={label}>
+            <p className="flex items-center gap-1 text-xs text-rose-800/60"><Icon />{label}</p>
+            <p className="text-sm font-semibold">{value}</p>
+          </div>
+        ))}
+      </div>
+      <div className="mx-4 mt-3">
+        <div className="mb-1 flex justify-between text-xs font-bold">
+          <span className="text-green-700">Abonado {money(deposit)}</span>
+          <span className="text-amber-700">Resta {money(price - deposit)}</span>
+        </div>
+        <div className="h-2 overflow-hidden rounded-full bg-amber-100"><div className="h-full rounded-full bg-green-500" style={{ width: pct + '%' }} /></div>
+      </div>
+      {pays.length > 0 && (
+        <details className="mx-4 mt-3 rounded-xl border border-pink-100 text-sm">
+          <summary className="cursor-pointer px-3 py-2 font-bold text-pink-700">Abonos ({pays.length})</summary>
+          <div className="space-y-1 border-t border-pink-100 px-3 py-2">
+            {pays.map((p) => (
+              <div key={p.id} className="flex justify-between gap-2">
+                <span className="text-rose-800/80">Ref. {p.reference} · {fecha(p.created_at)}{p.verified && <FiCheckCircle className="ml-1 inline text-green-600" />}</span>
+                <b>{money(p.amount)}</b>
+              </div>
+            ))}
+          </div>
+        </details>
+      )}
+      <div className="mt-4 flex gap-2 border-t border-pink-100 bg-pink-50/40 p-3">
+        <button className="btn-soft flex-1" onClick={onToggle}><FiTruck className="mr-1 inline" />{o.delivered ? 'Volver a no entregado' : 'Marcar entregado'}</button>
+        <button className="btn-soft" aria-label="Editar pedido" onClick={onEdit}><FiEdit2 size={16} /></button>
+        {onDelete && <button className="btn-soft" aria-label="Eliminar pedido" onClick={onDelete}><FiTrash2 size={16} /></button>}
+      </div>
+    </div>
   )
 }
 
@@ -178,7 +250,10 @@ function OrderList({ orders, showEmployee, onDelete, onChange, editable = false,
   if (!orders.length) return <p className="py-8 text-center text-rose-800/60">Todavía no hay pedidos.</p>
   return (
     <div className="space-y-3">
-      {orders.map((o) => (
+      {orders.map((o) => editable ? (
+        <AdminOrderCard key={o.id} o={o} showEmployee={showEmployee} onToggle={() => toggleDelivered(o)} onEdit={() => edit(o)}
+          onDelete={canDelete && !(lockPaused && o.batches?.paused) ? async () => (await confirmar('Se eliminará este pedido.', 'Sí, eliminar')) && onDelete(o.id) : null} />
+      ) : (
         <div key={o.id} className="card">
           <div className="flex items-start justify-between gap-2">
             <div>
@@ -240,19 +315,23 @@ function Payments({ userId, admin }) {
   useEffect(() => { load() }, [load])
   const mine = orders.filter((o) => !o.paid && o.employee_id === userId)
   const sel = orders.find((o) => o.id === f.order_id)
-  const adjust = async (order, delta) => {
-    const deposit = Math.max(0, Number(order.deposit) + delta)
-    await supabase.from('orders').update({ deposit, paid: deposit >= Number(order.price) }).eq('id', order.id)
-  }
+  const saving = useRef(false)
+  const [busy, setBusy] = useState(false)
   const submit = async (e) => {
     e.preventDefault()
+    if (saving.current) return
+    saving.current = true; setBusy(true)
+    try { await save() } finally { saving.current = false; setBusy(false) }
+  }
+  const save = async () => {
     const order = orders.find((o) => o.id === f.order_id)
     const amount = Number(f.amount)
     const pending = Number(order.price) - Number(order.deposit)
+    if (pays.some((p) => p.order_id === order.id && p.reference.trim() === f.reference.trim()))
+      return errorBox('Pago repetido', 'Ya registraste esa referencia en este pedido.')
     if (amount > pending + 0.001) return errorBox('Monto mayor al pendiente', `Solo quedan ${money(pending)} por pagar en este pedido.`)
-    const { error } = await supabase.from('payments').insert({ order_id: order.id, employee_id: userId, reference: f.reference, amount })
+    const { error } = await supabase.from('payments').insert({ order_id: order.id, employee_id: userId, reference: f.reference.trim(), amount })
     if (error) return errorBox('No se pudo registrar el pago', error.message)
-    await adjust(order, amount)
     setF({ order_id: '', amount: '', reference: '' }); aviso('success', 'Pago registrado'); load()
   }
   const verify = async (p) => {
@@ -276,15 +355,12 @@ function Payments({ userId, admin }) {
       return errorBox('Monto mayor al pendiente', `El máximo para este pago es ${money(Number(order.price) - Number(order.deposit) + Number(p.amount))}.`)
     const { error } = await supabase.from('payments').update({ reference, amount }).eq('id', p.id)
     if (error) return errorBox('No se pudo editar', error.message)
-    if (order) await adjust(order, delta)
     aviso('success', 'Pago actualizado'); load()
   }
   const del = async (p) => {
     if (!(await confirmar(`Se eliminará el pago ${p.reference} por ${money(p.amount)}.`, 'Sí, eliminar'))) return
     const { error } = await supabase.from('payments').delete().eq('id', p.id)
     if (error) return errorBox('No se pudo eliminar', error.message)
-    const order = orders.find((o) => o.id === p.order_id)
-    if (order) await adjust(order, -Number(p.amount))
     aviso('success', 'Pago eliminado'); load()
   }
   const shown = pays.filter((p) => !!p.verified === (cat === 'si'))
@@ -300,7 +376,7 @@ function Payments({ userId, admin }) {
           </select>
           <input className="inp" type="number" step="0.01" min="0.01" max={sel ? Number(sel.price) - Number(sel.deposit) : undefined} placeholder={sel ? `Monto (máx. ${money(sel.price - sel.deposit)})` : 'Monto'} value={f.amount} onChange={(e) => setF({ ...f, amount: e.target.value })} required />
           <input className="inp" placeholder="Número de referencia" value={f.reference} onChange={(e) => setF({ ...f, reference: e.target.value })} required />
-          <button className="btn w-full"><FiSave className="mr-1 inline" />Guardar pago</button>
+          <button className="btn w-full" disabled={busy}>{busy ? <ClipLoader color="#fff" size={18} /> : <><FiSave className="mr-1 inline" />Guardar pago</>}</button>
         </form>
       )}
       <div className="grid grid-cols-2 gap-2 rounded-xl bg-pink-100 p-1">
@@ -334,7 +410,9 @@ function Payments({ userId, admin }) {
 }
 
 const hoy = () => new Date().toLocaleDateString('en-CA')
-const pickEvent = (evs) => evs.find((e) => e.start_date <= hoy() && hoy() <= e.end_date) || evs[0] || null
+const activeEvent = (evs) => evs.find((e) => e.start_date <= hoy() && hoy() <= e.end_date) || null
+const evStatus = (e) => hoy() < e.start_date ? ['Próximo', 'bg-amber-100 text-amber-700'] : hoy() > e.end_date ? ['Finalizado', 'bg-slate-100 text-slate-600'] : ['Activo', 'bg-green-100 text-green-700']
+const NoEvent = ({ children }) => <div className="card text-center text-sm font-semibold text-rose-800/70"><FiAward className="mx-auto mb-2 text-3xl text-pink-300" />{children}</div>
 const rango = (e) => `${fecha(e.start_date + 'T12:00')} – ${fecha(e.end_date + 'T12:00')}`
 
 function useEvents() {
@@ -402,26 +480,27 @@ function Ranking({ ev, myId }) {
   )
 }
 
-function EventPicker({ events, sel, setSel }) {
+function EventPicker({ events }) {
   return events.map((e) => (
-    <button key={e.id} onClick={() => setSel(e.id)}
-      className={`card w-full text-left ${sel === e.id ? 'ring-2 ring-pink-400' : ''}`}>
-      <p className="font-bold">{e.title}</p>
+    <div key={e.id} className="card">
+      <div className="flex items-center justify-between gap-2">
+        <p className="font-bold">{e.title}</p>
+        <span className={`rounded-full px-2.5 py-0.5 text-xs font-bold ${evStatus(e)[1]}`}>{evStatus(e)[0]}</span>
+      </div>
       <p className="flex items-center gap-1 text-sm text-rose-800/70"><FiCalendar />{rango(e)}</p>
-    </button>
+    </div>
   ))
 }
 
 function EmployeeEvents({ myId }) {
   const [events] = useEvents()
-  const [sel, setSel] = useState(null)
-  const ev = events.find((e) => e.id === sel) || pickEvent(events)
+  const ev = activeEvent(events)
   return (
     <>
-      <Ranking ev={ev} myId={myId} />
+      {ev ? <Ranking ev={ev} myId={myId} /> : <NoEvent>No hay un evento activo en este momento. El top aparecerá cuando empiece el próximo evento.</NoEvent>}
       <h2 className="font-display text-lg font-bold">Eventos</h2>
       {!events.length && <p className="py-4 text-center text-rose-800/60">Aún no hay eventos.</p>}
-      <EventPicker events={events} sel={ev?.id} setSel={setSel} />
+      <EventPicker events={events} />
     </>
   )
 }
@@ -431,7 +510,7 @@ function Events() {
   const empty = { id: null, title: '', start_date: '', end_date: '' }
   const [f, setF] = useState(empty)
   const [sel, setSel] = useState(null)
-  const ev = events.find((e) => e.id === sel) || pickEvent(events)
+  const ev = events.find((e) => e.id === sel) || activeEvent(events)
   const save = async (e) => {
     e.preventDefault()
     if (f.end_date < f.start_date) return errorBox('Fechas inválidas', 'La fecha "hasta" no puede ser anterior a "desde".')
@@ -465,14 +544,14 @@ function Events() {
       {events.map((x) => (
         <div key={x.id} className={`card flex items-center gap-2 ${ev?.id === x.id ? 'ring-2 ring-pink-400' : ''}`}>
           <button className="flex-1 text-left" onClick={() => setSel(x.id)}>
-            <p className="font-bold">{x.title}</p>
+            <p className="font-bold">{x.title}<span className={`ml-2 rounded-full px-2 py-0.5 text-xs font-bold ${evStatus(x)[1]}`}>{evStatus(x)[0]}</span></p>
             <p className="flex items-center gap-1 text-sm text-rose-800/70"><FiCalendar />{rango(x)}</p>
           </button>
           <button className="btn-soft" aria-label="Editar" onClick={() => setF({ id: x.id, title: x.title, start_date: x.start_date, end_date: x.end_date })}><FiEdit2 size={16} /></button>
           <button className="btn-soft" aria-label="Eliminar" onClick={() => del(x)}><FiTrash2 size={16} /></button>
         </div>
       ))}
-      <Ranking ev={ev} />
+      {ev ? <Ranking ev={ev} /> : <NoEvent>No hay un evento activo, por eso no se muestra el top. Toca un evento de la lista para ver sus resultados.</NoEvent>}
     </>
   )
 }
@@ -541,6 +620,7 @@ function Employee({ profile, onRefresh }) {
 function Employees({ orders, batches, reload }) {
   const [list, setList] = useState([])
   const [sel, setSel] = useState(null)
+  const [selB, setSelB] = useState(null)
   const [f, setF] = useState({ name: '', email: '', phone: '', address: '', password: '' })
   const load = useCallback(async () => {
     const { data } = await supabase.from('profiles').select('*').eq('role', 'employee').order('name')
@@ -587,7 +667,7 @@ function Employees({ orders, batches, reload }) {
     const mine = orders.filter((o) => o.employee_id === p.id)
     return (
       <>
-        <button className="btn-soft" onClick={() => setSel(null)}><FiChevronLeft className="mr-1 inline" />Volver</button>
+        <button className="btn-soft" onClick={() => { setSel(null); setSelB(null) }}><FiChevronLeft className="mr-1 inline" />Volver</button>
         <div className="card space-y-3">
           <h2 className="font-display text-xl font-bold">{p.name}</h2>
           <p className="flex items-center gap-2 text-sm"><FiMail />{p.email}</p>
@@ -599,7 +679,7 @@ function Employees({ orders, batches, reload }) {
             <button className="btn-soft" onClick={() => remove(p)}><FiTrash2 className="mr-1 inline" />Eliminar</button>
           </div>
         </div>
-        <OrderList orders={mine} onDelete={delOrder} onChange={reload} editable batches={batches} />
+        <HomeLotes orders={mine} batches={batches} onDelete={delOrder} onChange={reload} sel={selB} setSel={setSelB} hideSeller back="Volver a los lotes" />
       </>
     )
   }
@@ -728,7 +808,7 @@ function Batches({ orders, reload }) {
   )
 }
 
-function HomeLotes({ orders, batches, onDelete, onChange, sel, setSel, admin = true, canDelete = true, lockPaused = false }) {
+function HomeLotes({ orders, batches, onDelete, onChange, sel, setSel, admin = true, hideSeller = false, back = 'Volver', canDelete = true, lockPaused = false }) {
   const money = useMoney()
   const b = batches.find((x) => x.id === sel)
   if (b) {
@@ -745,13 +825,13 @@ function HomeLotes({ orders, batches, onDelete, onChange, sel, setSel, admin = t
     }
     return (
       <>
-        <button className="btn-soft" onClick={() => setSel(null)}><FiChevronLeft className="mr-1 inline" />Volver</button>
+        <button className="btn-soft" onClick={() => setSel(null)}><FiChevronLeft className="mr-1 inline" />{back}</button>
         <div className="card space-y-3">
           <h2 className="font-display text-xl font-bold">{b.name}</h2>
           {b.delivery_date && <p className="flex items-center gap-1 text-sm font-semibold text-pink-700"><FiCalendar />Entrega estimada: {fecha(b.delivery_date + 'T12:00')}</p>}
           <Stats t={totals(list)} />
         </div>
-        {admin && <div className="card space-y-2">
+        {admin && !hideSeller && <div className="card space-y-2">
           <div className="flex items-center justify-between">
             <h2 className="flex items-center gap-2 font-display text-lg font-bold"><FiList className="text-pink-600" />Resumen para pedir</h2>
             {rows.length > 0 && <button className="btn-soft" onClick={copy}><FiCopy className="mr-1 inline" />Copiar</button>}
@@ -765,7 +845,7 @@ function HomeLotes({ orders, batches, onDelete, onChange, sel, setSel, admin = t
           ))}
         </div>}
         <h2 className="font-display text-lg font-bold">Todos los pedidos ({list.length})</h2>
-        <OrderList orders={list} showEmployee={admin} onDelete={onDelete} onChange={onChange} canDelete={canDelete} lockPaused={lockPaused} editable={admin} batches={batches} />
+        <OrderList orders={list} showEmployee={admin && !hideSeller} onDelete={onDelete} onChange={onChange} canDelete={canDelete} lockPaused={lockPaused} editable={admin} batches={batches} />
       </>
     )
   }
@@ -818,6 +898,67 @@ const keyOf = (d, g) => {
   const x = new Date(d)
   if (g === 'week') x.setDate(x.getDate() - ((x.getDay() + 6) % 7))
   return x.toLocaleDateString('en-CA')
+}
+
+function SellerSales({ orders }) {
+  const today = hoy()
+  const first = today.slice(0, 8) + '01'
+  const [from, setFrom] = useState(first)
+  const [to, setTo] = useState(today)
+  const lastDays = (d) => { const x = new Date(); x.setDate(x.getDate() - d); setFrom(x.toLocaleDateString('en-CA')); setTo(today) }
+  const list = orders.filter((o) => { const d = keyOf(new Date(o.created_at), 'day'); return (!from || d >= from) && (!to || d <= to) })
+  const by = {}
+  list.forEach((o) => {
+    const r = (by[o.employee_id] ||= { name: o.profiles?.name || '—', count: 0, total: 0, paid: 0, delivered: 0 })
+    r.count++; r.total += Number(o.price); r.paid += Number(o.deposit); if (o.delivered) r.delivered++
+  })
+  const rows = Object.values(by).sort((a, b) => b.total - a.total || b.count - a.count)
+  const sum = rows.reduce((s, r) => ({ count: s.count + r.count, total: s.total + r.total, paid: s.paid + r.paid, delivered: s.delivered + r.delivered }), { count: 0, total: 0, paid: 0, delivered: 0 })
+  const quick = [['Hoy', () => lastDays(0)], ['7 días', () => lastDays(6)], ['Este mes', () => { setFrom(first); setTo(today) }], ['Todo', () => { setFrom(''); setTo('') }]]
+  return (
+    <div className="card space-y-4">
+      <div className="flex flex-wrap items-end justify-between gap-3">
+        <h3 className="flex items-center gap-2 font-display text-xl font-bold"><FiUsers className="text-pink-600" />Ventas por vendedora</h3>
+        <div className="flex flex-wrap items-end gap-2">
+          <label className="text-xs font-semibold text-rose-800/70">Desde<input className="inp mt-1 !py-1.5" type="date" max={to || undefined} value={from} onChange={(e) => setFrom(e.target.value)} /></label>
+          <label className="text-xs font-semibold text-rose-800/70">Hasta<input className="inp mt-1 !py-1.5" type="date" min={from || undefined} value={to} onChange={(e) => setTo(e.target.value)} /></label>
+          {quick.map(([l, fn]) => <button key={l} className="btn-soft" onClick={fn}>{l}</button>)}
+        </div>
+      </div>
+      {!rows.length ? <p className="py-8 text-center text-rose-800/60">No hay ventas en este rango de fechas.</p> : (
+        <div className="grid grid-cols-2 gap-6">
+          <ChartCanvas type="bar" data={{ labels: rows.map((r) => r.name), datasets: [{ label: 'Vendido ($)', data: rows.map((r) => r.total), backgroundColor: '#f472b6', borderRadius: 6 }] }}
+            options={{ indexAxis: 'y', plugins: { legend: { display: false } }, scales: { x: { beginAtZero: true, ticks: { callback: (v) => '$' + v } } } }} />
+          <div className="overflow-x-auto">
+            <table className="w-full text-sm">
+              <thead><tr className="border-b border-pink-100 text-left text-xs text-rose-800/70">
+                {['Vendedora', 'Pedidos', 'Vendido', 'Cobrado', 'Pendiente', 'Entregados', 'Pago est.'].map((h, i) => <th key={h} className={`py-2 ${i ? 'text-right' : ''}`}>{h}</th>)}
+              </tr></thead>
+              <tbody>
+                {rows.map((r, i) => (
+                  <tr key={r.name + i} className="border-b border-pink-50">
+                    <td className="py-2 font-bold">{i + 1}. {r.name}</td>
+                    <td className="text-right">{r.count}</td>
+                    <td className="text-right font-bold text-pink-600">{money(r.total)}</td>
+                    <td className="text-right text-green-700">{money(r.paid)}</td>
+                    <td className="text-right text-amber-700">{money(r.total - r.paid)}</td>
+                    <td className="text-right">{r.delivered}/{r.count}</td>
+                    <td className="text-right">{money(r.total * (PAY / TICKET))}</td>
+                  </tr>
+                ))}
+                <tr className="font-bold">
+                  <td className="py-2">Total</td><td className="text-right">{sum.count}</td>
+                  <td className="text-right text-pink-600">{money(sum.total)}</td><td className="text-right text-green-700">{money(sum.paid)}</td>
+                  <td className="text-right text-amber-700">{money(sum.total - sum.paid)}</td><td className="text-right">{sum.delivered}/{sum.count}</td>
+                  <td className="text-right">{money(sum.total * (PAY / TICKET))}</td>
+                </tr>
+              </tbody>
+            </table>
+          </div>
+        </div>
+      )}
+    </div>
+  )
 }
 
 function Statistics({ orders }) {
@@ -914,6 +1055,7 @@ function Statistics({ orders }) {
           ))}
         </div>
       </div>
+      <SellerSales orders={orders} />
     </>
   )
 }
