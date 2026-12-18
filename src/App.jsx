@@ -156,7 +156,28 @@ function OrderForm({ userId, batches, onDone }) {
   )
 }
 
-function AdminOrderCard({ o, showEmployee, onToggle, onEdit, onDelete }) {
+const addPayment = async (o, onDone) => {
+  const pending = Number(o.price) - Number(o.deposit)
+  const left = pending.toFixed(2)
+  const r = await Swal.fire({
+    title: 'Agregar pago', showCancelButton: true, confirmButtonColor: PINK, confirmButtonText: 'Guardar pago', cancelButtonText: 'Cancelar',
+    showLoaderOnConfirm: true, allowOutsideClick: () => !Swal.isLoading(),
+    html: `<p style="margin:0 0 6px;font-size:14px"><b>${esc(o.name)}</b>${o.employee_name ? ' · ' + esc(o.employee_name) : ''}<br>Resta por pagar: <b>$${left}</b></p><input id="ap-amt" class="swal2-input" type="number" step="0.01" min="0.01" max="${left}" placeholder="Monto (máx. $${left})"><input id="ap-ref" class="swal2-input" placeholder="Número de referencia">`,
+    preConfirm: async () => {
+      const amount = Number(document.getElementById('ap-amt').value)
+      const reference = document.getElementById('ap-ref').value.trim()
+      if (!(amount > 0) || !reference) return Swal.showValidationMessage('Escribe el monto y la referencia')
+      if (amount > pending + 0.001) return Swal.showValidationMessage(`El monto no puede superar lo pendiente ($${left})`)
+      if ((o.payments || []).some((x) => x.reference.trim() === reference)) return Swal.showValidationMessage('Esa referencia ya está registrada en este pedido')
+      const { error } = await supabase.from('payments').insert({ order_id: o.id, employee_id: o.employee_id, reference, amount })
+      if (error) return Swal.showValidationMessage(error.message)
+      return true
+    },
+  })
+  if (r.isConfirmed) { aviso('success', 'Pago registrado'); onDone?.() }
+}
+
+function AdminOrderCard({ o, showEmployee, onToggle, onEdit, onDelete, onAddPayment }) {
   const money = useMoney()
   const price = Number(o.price), deposit = Number(o.deposit)
   const pct = price ? Math.min(100, Math.round((deposit / price) * 100)) : 100
@@ -212,10 +233,13 @@ function AdminOrderCard({ o, showEmployee, onToggle, onEdit, onDelete }) {
           </div>
         </details>
       )}
-      <div className="mt-4 flex gap-2 border-t border-pink-100 bg-pink-50/40 p-3">
+      <div className="mt-4 space-y-2 border-t border-pink-100 bg-pink-50/40 p-3">
+        {onAddPayment && !o.paid && <button className="btn w-full !py-2 text-sm" onClick={onAddPayment}><FiCreditCard className="mr-1 inline" />Agregar pago</button>}
+        <div className="flex gap-2">
         <button className="btn-soft flex-1" onClick={onToggle}><FiTruck className="mr-1 inline" />{o.delivered ? 'Volver a no entregado' : 'Marcar entregado'}</button>
-        <button className="btn-soft" aria-label="Editar pedido" onClick={onEdit}><FiEdit2 size={16} /></button>
+        {onEdit && <button className="btn-soft" aria-label="Editar pedido" onClick={onEdit}><FiEdit2 size={16} /></button>}
         {onDelete && <button className="btn-soft" aria-label="Eliminar pedido" onClick={onDelete}><FiTrash2 size={16} /></button>}
+        </div>
       </div>
     </div>
   )
@@ -250,53 +274,43 @@ function OrderList({ orders, showEmployee, onDelete, onChange, editable = false,
   if (!orders.length) return <p className="py-8 text-center text-rose-800/60">Todavía no hay pedidos.</p>
   return (
     <div className="space-y-3">
-      {orders.map((o) => editable ? (
-        <AdminOrderCard key={o.id} o={o} showEmployee={showEmployee} onToggle={() => toggleDelivered(o)} onEdit={() => edit(o)}
+      {orders.map((o) => (
+        <AdminOrderCard key={o.id} o={o} showEmployee={showEmployee} onAddPayment={() => addPayment(o, onChange)} onToggle={() => toggleDelivered(o)} onEdit={editable ? () => edit(o) : null}
           onDelete={canDelete && !(lockPaused && o.batches?.paused) ? async () => (await confirmar('Se eliminará este pedido.', 'Sí, eliminar')) && onDelete(o.id) : null} />
-      ) : (
-        <div key={o.id} className="card">
-          <div className="flex items-start justify-between gap-2">
-            <div>
-              <p className="font-bold">{o.name}</p>
-              <p className="text-sm text-rose-800/70">Talla {o.size} · {o.color}</p>
-              {o.employee_name && <p className="text-sm text-rose-800/70">Cliente: {o.employee_name}</p>}
-              <p className="text-xs text-rose-800/60"><FiCalendar className="mr-1 inline" />{fecha(o.created_at)}</p>
-              {o.delivered && o.delivered_at && <p className="text-xs font-bold text-sky-700"><FiTruck className="mr-1 inline" />Entregado el {fecha(o.delivered_at)}</p>}
-              {o.batches?.name && <p className="text-xs font-bold text-pink-600"><FiLayers className="mr-1 inline" />{o.batches.name}</p>}
-              {showEmployee && <p className="text-sm text-pink-600">Vendedora: {o.profiles?.name}</p>}
-            </div>
-            <div className="flex flex-col items-end gap-1">
-              <span className={`rounded-full px-3 py-1 text-xs font-bold ${o.paid ? 'bg-green-100 text-green-700' : 'bg-amber-100 text-amber-700'}`}>
-                {o.paid ? 'Pagado' : 'No pagado'}
-              </span>
-              <span className={`rounded-full px-3 py-1 text-xs font-bold ${o.delivered ? 'bg-sky-100 text-sky-700' : 'bg-rose-100 text-rose-700'}`}>
-                {o.delivered ? 'Entregado' : 'No entregado'}
-              </span>
-            </div>
-          </div>
-          <p className="mt-3 text-sm">Precio <b>{money(o.price)}</b> · Abonado <b>{money(o.deposit)}</b> · Resta <b>{money(o.price - o.deposit)}</b></p>
-          <div className="mt-3 flex flex-wrap justify-end gap-2">
-            <button className="btn-soft" onClick={() => toggleDelivered(o)}><FiTruck className="mr-1 inline" />{o.delivered ? 'Volver a no entregado' : 'Marcar entregado'}</button>
-            {editable && <button className="btn-soft" aria-label="Editar pedido" onClick={() => edit(o)}><FiEdit2 size={16} /></button>}
-            {canDelete && !(lockPaused && o.batches?.paused) && (
-              <button className="btn-soft" aria-label="Eliminar pedido" onClick={async () => (await confirmar('Se eliminará este pedido.', 'Sí, eliminar')) && onDelete(o.id)}>
-                <FiTrash2 size={16} />
-              </button>
-            )}
-          </div>
-          {o.payments?.length > 0 && (
-            <div className="mt-3 space-y-1 border-t border-pink-100 pt-3 text-sm">
-              <p className="font-bold text-pink-700">Abonos</p>
-              {[...o.payments].sort((a, b) => a.created_at.localeCompare(b.created_at)).map((p) => (
-                <div key={p.id} className="flex justify-between gap-2">
-                  <span className="text-rose-800/80">Ref. {p.reference} · {fecha(p.created_at)}</span>
-                  <b>{money(p.amount)}</b>
-                </div>
-              ))}
-            </div>
-          )}
-        </div>
       ))}
+    </div>
+  )
+}
+
+function PaymentCard({ p, admin, onVerify, onEdit, onDelete }) {
+  const money = useMoney()
+  const canEdit = admin || !p.verified
+  return (
+    <div className={`overflow-hidden rounded-2xl border bg-white shadow-sm ${p.verified ? 'border-green-200' : 'border-pink-100'}`}>
+      <div className="flex items-start justify-between gap-3 p-4 pb-2">
+        <div>
+          <p className="text-lg font-bold leading-tight">{p.orders?.name}</p>
+          {p.orders?.employee_name && <p className="mt-1 flex items-center gap-1 text-sm font-semibold text-rose-800/80"><FiUser />Cliente: {p.orders.employee_name}</p>}
+        </div>
+        <p className="text-xl font-bold text-pink-600">{money(p.amount)}</p>
+      </div>
+      <div className="flex flex-wrap gap-1.5 px-4 text-xs font-bold">
+        <span className={`rounded-full px-2.5 py-1 ${p.verified ? 'bg-green-100 text-green-700' : 'bg-amber-100 text-amber-700'}`}>{p.verified ? '✓ Verificado' : 'No verificado'}</span>
+        {p.orders?.batches?.name && <span className="rounded-full bg-rose-50 px-2.5 py-1 text-rose-700"><FiLayers className="mr-1 inline" />{p.orders.batches.name}</span>}
+        {admin && p.profiles?.name && <span className="rounded-full bg-pink-100 px-2.5 py-1 text-pink-700"><FiUsers className="mr-1 inline" />{p.profiles.name}</span>}
+      </div>
+      <div className="mx-4 mt-3 grid grid-cols-2 gap-3 rounded-xl bg-pink-50/70 p-3">
+        <div><p className="text-xs text-rose-800/60">Referencia</p><p className="break-all text-sm font-semibold">{p.reference}</p></div>
+        <div><p className="flex items-center gap-1 text-xs text-rose-800/60"><FiCalendar />Fecha</p><p className="text-sm font-semibold">{fecha(p.created_at)}</p></div>
+      </div>
+      <div className="mt-4 flex gap-2 border-t border-pink-100 bg-pink-50/40 p-3">
+        {admin && !p.verified && <button className="btn flex-1 !py-2 text-sm" onClick={onVerify}><FiCheckCircle className="mr-1 inline" />Verificar</button>}
+        {!(admin && !p.verified) && <span className="flex-1" />}
+        {canEdit && <>
+          <button className="btn-soft" aria-label="Editar pago" onClick={onEdit}><FiEdit2 size={16} /></button>
+          <button className="btn-soft" aria-label="Eliminar pago" onClick={onDelete}><FiTrash2 size={16} /></button>
+        </>}
+      </div>
     </div>
   )
 }
@@ -309,7 +323,7 @@ function Payments({ userId, admin }) {
   const [ready, setReady] = useState(false)
   const load = useCallback(async () => {
     const o = await supabase.from('orders').select('*').order('created_at', { ascending: false })
-    const p = await supabase.from('payments').select('*, orders(name, batches(name)), profiles(name)').order('created_at', { ascending: false })
+    const p = await supabase.from('payments').select('*, orders(name, employee_name, batches(name)), profiles(name)').order('created_at', { ascending: false })
     setOrders(o.data || []); setPays(p.data || []); setReady(true)
   }, [])
   useEffect(() => { load() }, [load])
@@ -372,8 +386,16 @@ function Payments({ userId, admin }) {
           <h2 className="font-display text-lg font-bold">Registrar pago</h2>
           <select className="inp" value={f.order_id} onChange={(e) => setF({ ...f, order_id: e.target.value })} required>
             <option value="">Elige un pedido</option>
-            {mine.map((o) => <option key={o.id} value={o.id}>{o.name} · {o.size} · {o.color} · resta {money(o.price - o.deposit)}</option>)}
+            {mine.map((o) => <option key={o.id} value={o.id}>{`${o.employee_name ? o.employee_name + ' · ' : ''}${o.name} · ${o.size} · ${o.color} · resta ${money(o.price - o.deposit)}`}</option>)}
           </select>
+          {sel && (
+            <div className="space-y-1 rounded-xl bg-pink-50 p-3 text-sm">
+              <p className="text-base font-bold">{sel.name}</p>
+              {sel.employee_name && <p className="flex items-center gap-1"><FiUser />Cliente: <b>{sel.employee_name}</b></p>}
+              <p className="text-rose-800/80">Talla {sel.size} · {sel.color}</p>
+              <p>Precio <b>{money(sel.price)}</b> · Abonado <b>{money(sel.deposit)}</b> · <b className="text-amber-700">Resta {money(sel.price - sel.deposit)}</b></p>
+            </div>
+          )}
           <input className="inp" type="number" step="0.01" min="0.01" max={sel ? Number(sel.price) - Number(sel.deposit) : undefined} placeholder={sel ? `Monto (máx. ${money(sel.price - sel.deposit)})` : 'Monto'} value={f.amount} onChange={(e) => setF({ ...f, amount: e.target.value })} required />
           <input className="inp" placeholder="Número de referencia" value={f.reference} onChange={(e) => setF({ ...f, reference: e.target.value })} required />
           <button className="btn w-full" disabled={busy}>{busy ? <ClipLoader color="#fff" size={18} /> : <><FiSave className="mr-1 inline" />Guardar pago</>}</button>
@@ -385,25 +407,13 @@ function Payments({ userId, admin }) {
         ))}
       </div>
       {!ready ? <Spinner size={28} /> : !shown.length && <p className="py-6 text-center text-rose-800/60">No hay pagos en esta categoría.</p>}
+      {admin && ready && shown.length > 0 && (
+        <p className="px-1 text-sm font-semibold text-rose-800/70">
+          {shown.length} pagos · {cat === 'si' ? 'Verificado' : 'Por verificar'}: <b className="text-pink-600">{money(shown.reduce((t, p) => t + Number(p.amount), 0))}</b>
+        </p>
+      )}
       {shown.map((p) => (
-        <div key={p.id} className="card space-y-2 text-sm">
-          <div className="flex justify-between">
-            <div>
-              <p className="font-bold">{p.orders?.name}</p>
-              <p className="text-rose-800/70">Ref. {p.reference}{admin && ` · ${p.profiles?.name}`}</p>
-              <p className="text-xs text-rose-800/60">{fecha(p.created_at)}</p>
-              {p.orders?.batches?.name && <p className="text-xs font-bold text-pink-600"><FiLayers className="mr-1 inline" />{p.orders.batches.name}</p>}
-            </div>
-            <b>{money(p.amount)}</b>
-          </div>
-          <div className="flex flex-wrap justify-end gap-2">
-            {admin && !p.verified && <button className="btn-soft" onClick={() => verify(p)}><FiCheckCircle className="mr-1 inline" />Verificar</button>}
-            {(admin || !p.verified) && <>
-              <button className="btn-soft" aria-label="Editar pago" onClick={() => edit(p)}><FiEdit2 size={16} /></button>
-              <button className="btn-soft" aria-label="Eliminar pago" onClick={() => del(p)}><FiTrash2 size={16} /></button>
-            </>}
-          </div>
-        </div>
+        <PaymentCard key={p.id} p={p} admin={admin} onVerify={() => verify(p)} onEdit={() => edit(p)} onDelete={() => del(p)} />
       ))}
     </>
   )
@@ -698,12 +708,19 @@ function Employees({ orders, batches, reload }) {
       {list.map((x) => {
         const t = totals(orders.filter((o) => o.employee_id === x.id))
         return (
-          <button key={x.id} className="card w-full space-y-3 text-left" onClick={() => setSel(x.id)}>
-            <div className="flex items-center justify-between">
-              <span className="font-bold">{x.name}</span>
-              <span className="rounded-full bg-pink-100 px-3 py-1 text-sm font-bold text-pink-700">{t.count} pedidos</span>
+          <button key={x.id} className="w-full overflow-hidden rounded-2xl border border-pink-100 bg-white text-left shadow-sm active:scale-[.99]" onClick={() => setSel(x.id)}>
+            <div className="flex items-center justify-between bg-gradient-to-r from-pink-500 to-rose-500 px-4 py-3 text-white">
+              <span className="flex items-center gap-2 font-bold"><FiLayers />{x.name}{x.paused && <span className="rounded-full bg-white/90 px-2 py-0.5 text-xs font-bold text-amber-700">Pausado</span>}</span>
+              <span className="rounded-full bg-white/25 px-3 py-1 text-sm font-bold">{t.count} pedidos</span>
             </div>
-            <Stats t={t} />
+            <div className="space-y-3 p-4">
+              <Stats t={t} />
+              {x.delivery_date && <p className="flex items-center gap-1 text-sm font-semibold text-pink-700"><FiCalendar />Entrega estimada: {fecha(x.delivery_date + 'T12:00')}</p>}
+              <p className="flex items-center justify-between text-xs font-semibold text-rose-800/70">
+                <span><FiTruck className="mr-1 inline" />{t.delivered} entregados · {t.count - t.delivered} sin entregar</span>
+                <span className="text-pink-600">Ver pedidos ›</span>
+              </p>
+            </div>
           </button>
         )
       })}
